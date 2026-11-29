@@ -3,7 +3,7 @@
 구글 플레이 링크 : https://play.google.com/store/apps/details?id=com.HyeonStudio.GooglePlay_UpcomingReleases (검토중)
 
 ## 프로젝트 소개
-- 개발기간 : 2024/03 ~ 진행중
+- 개발기간 : 2024/03/28 ~ 2026/11/25
 - 장르 : 턴제 던전 RPG(3D, 횡 스크롤)
 - 플랫폼 : Mobile (Android)
 - 도구 : Unity, C#, UniTask, Addressable, Cloud Service(뒤끝), AWS Lambda, AWS S3, Github Actions 
