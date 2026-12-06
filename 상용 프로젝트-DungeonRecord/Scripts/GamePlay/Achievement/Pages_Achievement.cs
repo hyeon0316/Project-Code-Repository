@@ -6,7 +6,7 @@ using UnityEngine.UI;
 
 public class Pages_Achievement : PageBehaviour, GlobalEvent<AchievementContentsParam>.IEventHandler
 {
-    public static AssetID AssetID = new("Assets/Prefabs/UI/Page/AchievementPage.prefab");
+    public static AssetID AssetID = new("Assets/Prefabs/UI/Page/Achievement.prefab");
 
     [SerializeField] private AchievementTypeSO m_TypeSO;
     [SerializeField] private ToggleGroup m_TypeContainer;

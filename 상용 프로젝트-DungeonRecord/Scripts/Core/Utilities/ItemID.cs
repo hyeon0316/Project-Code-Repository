@@ -1,5 +1,7 @@
 public static class ItemID
 {
+    public const int OPPOSITE_STARTER = 70000;
+
     public static int GetType(int id) { return id / 10000; }
     public static int GetRarity(int id) { return (id / 1000) % 10; }
     public static int GetSubType(int id) { return (id / 100) % 10; }
@@ -10,6 +12,7 @@ public static class ItemID
     public static bool IsWeapon(int id) { return GetType(id) == 3; }
     public static bool IsStackable(int id) { return GetType(id) == 4; }
     public static bool IsExp(int id) { return GetType(id) == 6; }
+    public static bool IsCharacter(int id) { return GetType(id) == 7; }
 
     public static string GetEquipSubTypeName(int id)
     {

@@ -9,7 +9,7 @@ namespace BackendFunction
 {
     public static class VirtualPurchase
     {
-        public static Stream Run(string inventoryConfigTableID)
+        public static Stream Run(string gameConfigTableID)
         {
             var productID = Backend.Content["productID"].ToString();
             int purchaseCount = int.Parse(Backend.Content["purchaseCount"].ToString());
@@ -25,15 +25,21 @@ namespace BackendFunction
                 return ReturnObject.Suspect(suspectParam);
             }
 
+            ReadBatcher.EnqueueRead("UserData");
+            if (target.LimitCount != 0)
+                ReadBatcher.EnqueueRead("ShopRecordData");
+            var readResult = ReadBatcher.Flush();
+            if (readResult.ContainsKey("error"))
+                return ReturnObject.Error(readResult["error"].ToString());
+
+            var userData = JsonConvert.DeserializeObject<UserData>(readResult["UserData"]["userData"].ToJson());
+            if (RequestGuard.TryReplay(userData, out var replay))
+                return replay;
+
             if (target.LimitCount != 0)
             {
-                ReadBatcher.EnqueueRead("ShopRecordData");
-                var readResult = ReadBatcher.Flush();
-                if (readResult.ContainsKey("error"))
-                    return ReturnObject.Error(readResult["error"].ToString());
-
                 var records = JsonConvert.DeserializeObject<List<ProductRecord>>
-                    (readResult["ShopRecordData"]["shopRecords"].ToJson());
+                    (readResult["ShopRecordData"]["record"].ToJson());
                 var record = records.Find(x => x.ProductID == target.ProductID);
                 if (record == null)
                 {
@@ -55,7 +61,7 @@ namespace BackendFunction
                 }
                 record.RemainLimitCount -= purchaseCount;
                 var recordParam = new Param();
-                recordParam.Add("shopRecords", records);
+                recordParam.Add("record", records);
                 WriteBatcher.EnqueueWrite("ShopRecordData", recordParam);
             }
 
@@ -64,14 +70,20 @@ namespace BackendFunction
                 new() { ID = target.CurrencyID, Amount = target.Price * purchaseCount }
             };
 
+            var rewards = target.RewardSpecs.ConvertAll(x => new TransactionItemSpec { ID = x.ID, Amount = x.Amount * purchaseCount });
             var change = RewardService.GiveReward(
-                target.RewardSpecs,
-                RewardFullPolicy.Overflow,
-                inventoryConfigTableID,
-                userData: null,
-                costs: costs);
+                rewards,
+                RewardFullPolicy.Abort,
+                gameConfigTableID,
+                userData: userData,
+                costs: costs,
+                flush: false);
 
-            return ReturnObject.Success(JsonConvert.SerializeObject(change));
+            var changeJson = JsonConvert.SerializeObject(change);
+            var writeResult = RequestGuard.Commit(userData, changeJson);
+            if (!string.IsNullOrEmpty(writeResult))
+                return ReturnObject.Error(writeResult);
+            return ReturnObject.Success(changeJson);
         }
     }
 }

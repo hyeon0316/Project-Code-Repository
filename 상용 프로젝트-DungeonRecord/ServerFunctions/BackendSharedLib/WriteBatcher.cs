@@ -15,6 +15,17 @@ namespace BackendSharedLib
                 Flush();
         }
 
+        public static void ReplaceWrite(string tableName, Param param)
+        {
+            pendingWrites.RemoveAll(w => w.tableName == tableName);
+            EnqueueWrite(tableName, param);
+        }
+
+        public static void Clear()
+        {
+            pendingWrites.Clear();
+        }
+
         public static string Flush()
         {
             if (pendingWrites.Count == 0)

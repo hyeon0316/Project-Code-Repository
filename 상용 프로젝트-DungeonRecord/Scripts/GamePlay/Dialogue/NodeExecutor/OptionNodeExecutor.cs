@@ -16,6 +16,12 @@ public class OptionNodeExecutor : IDialogueNodeExecutor
             {
                 DialogueManager.Instance.SetCurNode(opt.ConnectingNode);
                 DialogueManager.Instance.ContinueDialogue();
+            },
+            opt.ConnectingNode switch
+            {
+                QuitNode => EDialogueOptionType.Quit,
+                ShopNode => EDialogueOptionType.OpenPage,
+                _ => EDialogueOptionType.Talk,
             }));
 
         var combinedOptions = DialogueManager.Instance.ConsumeDynamicOptions()

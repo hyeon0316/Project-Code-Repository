@@ -17,13 +17,11 @@ namespace BackendFunction
             try
             {
                 Backend.Initialize(ref stream);
-                if (WarmUp.IsRequest())
-                    return ReturnObject.Success();
                 ReadBatcher.Clear();
                 WriteBatcher.Clear();
 
                 var mailResult = new MailReceiveResult();
-                string inventoryConfigTableID = Backend.Content["inventoryConfigTableID"].ToString();
+                string gameConfigTableID = Backend.Content["gameConfigTableID"].ToString();
                 int ownedWeaponCount = -1;
 
                 string CheckWeaponSlot(PostType pt, string mailID)
@@ -51,7 +49,7 @@ namespace BackendFunction
 
                     if (ownedWeaponCount < 0)
                     {
-                        var configResult = InventoryConfigTable.Set(inventoryConfigTableID);
+                        var configResult = GameConfigTable.Set(gameConfigTableID);
                         if (!string.IsNullOrEmpty(configResult))
                             return configResult;
 
@@ -62,7 +60,7 @@ namespace BackendFunction
                         ownedWeaponCount = readResult["Inventory_Equip"]["weapons"].Count;
                     }
 
-                    if (ownedWeaponCount + weaponCount > InventoryConfigTable.GetValue("Weapon"))
+                    if (ownedWeaponCount + weaponCount > GameConfigTable.GetValue("Weapon"))
                         return "InventoryFull";
                     return string.Empty;
                 }
@@ -118,7 +116,7 @@ namespace BackendFunction
 
                     try
                     {
-                        var change = PendingGrantService.Grant(userData, new List<PendingGrant> { grant }, inventoryConfigTableID);
+                        var change = PendingGrantService.Grant(userData, new List<PendingGrant> { grant }, gameConfigTableID);
                         if (ownedWeaponCount >= 0)
                             ownedWeaponCount += change.EquipItemDic.Count;
 

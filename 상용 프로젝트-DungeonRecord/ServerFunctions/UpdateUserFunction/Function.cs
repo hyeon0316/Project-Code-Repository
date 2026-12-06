@@ -18,8 +18,6 @@ namespace BackendFunction
             try
             {
                 Backend.Initialize(ref stream);
-                if (WarmUp.IsRequest())
-                    return ReturnObject.Success();
                 ReadBatcher.Clear();
                 WriteBatcher.Clear();
 
@@ -33,7 +31,7 @@ namespace BackendFunction
 
                 var result = new UpdateResult();
 
-                if (Backend.HasKey("inventoryConfigTableID"))
+                if (Backend.HasKey("gameConfigTableID"))
                 {
                     try
                     {
@@ -44,7 +42,7 @@ namespace BackendFunction
                         if (userData.PendingGrants.Count > 0)
                         {
                             result.PendingReward = PendingGrantService.Grant(userData, new List<PendingGrant>(userData.PendingGrants),
-                                Backend.Content["inventoryConfigTableID"].ToString());
+                                Backend.Content["gameConfigTableID"].ToString());
                         }
                     }
                     catch (Exception e)
@@ -196,11 +194,11 @@ namespace BackendFunction
 
                 if (monthlyPassEntry != null)
                 {
-                    var inventoryConfigTableID = Backend.Content["inventoryConfigTableID"].ToString();
+                    var gameConfigTableID = Backend.Content["gameConfigTableID"].ToString();
                     result.MonthlyPassReward = RewardService.GiveReward(
                         new List<TransactionItemSpec> { monthlyPassEntry.RewardSpecs[1] },
                         RewardFullPolicy.Overflow,
-                        inventoryConfigTableID);
+                        gameConfigTableID);
                 }
                 else
                 {

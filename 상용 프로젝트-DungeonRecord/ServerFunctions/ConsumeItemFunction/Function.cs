@@ -23,6 +23,8 @@ namespace BackendFunction
             try
             {
                 Backend.Initialize(ref stream);
+                ReadBatcher.Clear();
+                WriteBatcher.Clear();
 
                 List<TransactionItemSpec> requestedItems = new();
                 if (Backend.Content.ContainsKey("items"))
@@ -133,16 +135,13 @@ namespace BackendFunction
                     iParam.Add("items", stackRecords);
                     WriteBatcher.EnqueueWrite("Inventory_Stack", iParam);
                 }
-                if (weaponsChanged)
+                if (weaponsChanged || wearablesChanged)
                 {
                     var eParam = new Param();
-                    eParam.Add("weapons", weaponRecords);
-                    WriteBatcher.EnqueueWrite("Inventory_Equip", eParam);
-                }
-                if (wearablesChanged)
-                {
-                    var eParam = new Param();
-                    eParam.Add("wearables", wearableRecords);
+                    if (weaponsChanged)
+                        eParam.Add("weapons", weaponRecords);
+                    if (wearablesChanged)
+                        eParam.Add("wearables", wearableRecords);
                     WriteBatcher.EnqueueWrite("Inventory_Equip", eParam);
                 }
 
@@ -154,7 +153,7 @@ namespace BackendFunction
             }
             catch (Exception e)
             {
-                return ReturnObject.Error(8000, e.Message);
+                return ReturnObject.Error(8001, e.Message);
             }
         }
 

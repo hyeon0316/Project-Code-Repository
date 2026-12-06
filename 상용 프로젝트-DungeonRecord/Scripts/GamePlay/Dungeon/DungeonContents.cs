@@ -135,8 +135,23 @@ public class DungeonContents : IManagableContents, GlobalEvent<DungeonContentsPa
                 SaveManager.Instance.DeletePrefsData(GlobalVariable.PREFS_DUNGEON_PROGRESS);
                 return;
             }
+            if (IsStaleProgress(DungeonProgress))
+            {
+                SaveManager.Instance.DeletePrefsData(GlobalVariable.PREFS_DUNGEON_PROGRESS);
+                return;
+            }
             IsEntered = true;
         }
+    }
+
+    private bool IsStaleProgress(DungeonProgress progress)
+    {
+        var endContent = ContentsManager.Instance.Get<EndContentContents>();
+        if (progress.EndContent is TowerSO)
+            return progress.Floor != endContent.GetTowerRecord().NextFloor;
+
+        return progress.DungeonData.MapType == EMapType.Trial
+            && !endContent.IsTrialDungeon(progress.DungeonData);
     }
 
     private void LoadExploration()
@@ -159,6 +174,7 @@ public class DungeonContents : IManagableContents, GlobalEvent<DungeonContentsPa
         IsEntered = false;
         RemoveActiveCards();
         DungeonProgress.Clear();
+        SaveManager.Instance.OnSaveTime?.Invoke();
     }
 
     /// <summary>
@@ -172,15 +188,16 @@ public class DungeonContents : IManagableContents, GlobalEvent<DungeonContentsPa
         SaveManager.Instance.DeletePrefsData(GlobalVariable.PREFS_DUNGEON_PROGRESS);
     }
 
-    public void SetSkill(List<ActiveSkill> skills)
+    public void SetSkill(DungeonUnit unit)
     {
         CurSkillTargetStates.ForEach(skillSet => skillSet.Clear());
         CurSkillTargetStates.Clear();
 
-        foreach (var skill in skills)
+        foreach (var skill in unit.ActiveSkills)
         {
             var skillState = new ActiveSkillState();
             skillState.Data = skill.Data;
+            skillState.ScalingValue = unit.GetSkillScalingValue(skill.Data.ID);
             CurSkillTargetStates.Add(skillState);
         }
     }
@@ -334,7 +351,8 @@ public class DungeonContents : IManagableContents, GlobalEvent<DungeonContentsPa
 
     public async UniTask<bool> ClaimClearRewardAsync()
     {
-        int cost = DungeonProgress.DungeonData.StaminaCost;
+        string rewardID = GetCurRewardID();
+        int cost = BDatabase.GetDungeonStaminaCost(rewardID);
         var stamina = ContentsManager.Instance.Get<StaminaContents>();
         if (cost > 0 && !stamina.TryConsumeStamina(cost))
             return false;
@@ -342,13 +360,8 @@ public class DungeonContents : IManagableContents, GlobalEvent<DungeonContentsPa
         if (IsRewardClaimed())
             return false;
 
-        string rewardID = GetCurRewardID();
         if (!await RequestRewardAsync(rewardID, cost, rewardID))
-        {
-            if (cost > 0)
-                stamina.AddStamina(cost);
             return false;
-        }
 
         if (cost != 0)
             GameEventReporter.Report(EGameEventType.SpendStamina, "", cost);
@@ -384,12 +397,20 @@ public class DungeonContents : IManagableContents, GlobalEvent<DungeonContentsPa
 
         using (new LoadingScope(ELoadingType.Center))
         {
-            var bro = await BFuncInvoker.InvokeAsync("DungeonReward", BuildRewardParam(rewardID, cost, claimKey));
+            var bro = await BFuncInvoker.InvokeAsync("DungeonReward", BuildRewardParam(rewardID, cost, claimKey),
+                 BFuncInvoker.RETRY_MAX);
+            bool isRetryable = BFuncResponseHandler.IsRetryable(bro);
             var result = BFuncResponseHandler.Parse(bro, "DungeonReward/Claim");
             if (result == null)
+            {
+                if (cost > 0 && !isRetryable)
+                    ContentsManager.Instance.Get<StaminaContents>().AddStamina(cost);
                 return false;
+            }
 
             LastClearReward = JsonConvert.DeserializeObject<TransactionResult>(result.ToString());
+            if (LastClearReward.Stamina != null)
+                ContentsManager.Instance.Get<StaminaContents>().ApplyServerData(LastClearReward.Stamina);
             var inventory = ContentsManager.Instance.Get<InventoryContents>();
             inventory.AddStackableItem(LastClearReward.StackableDic);
             inventory.AddEquipItem(LastClearReward.EquipItemDic);
@@ -412,7 +433,7 @@ public class DungeonContents : IManagableContents, GlobalEvent<DungeonContentsPa
         if (claimKey != rewardID)
             param.Add("isTrial");
         param.Add("RewardTableID", BDatabase.TableIDDic["DungeonRewardTable"]);
-        param.Add("inventoryConfigTableID", BDatabase.TableIDDic["InventoryConfigTable"]);
+        param.Add("gameConfigTableID", BDatabase.TableIDDic["GameConfigTable"]);
         //서버가 유저 exp 상한을 검사해 GainedExp를 잘라 내려준다.
         param.Add("expTableID", BDatabase.TableIDDic["ExpTable"]);
         if (cost != 0)
@@ -454,9 +475,9 @@ public class DungeonContents : IManagableContents, GlobalEvent<DungeonContentsPa
 
     private async UniTask SendClaim(string rewardID, string claimKey, long gainedExp, Dictionary<int, int> appliedDic)
     {
-        var bro = await BFuncInvoker.InvokeAsync("DungeonReward", BuildRewardParam(rewardID, 0, claimKey), BFuncInvoker.RETRY_MAX);
-        bool isRetryable = BFuncResponseHandler.IsRetryable(bro);
-        if (BFuncResponseHandler.Parse(bro, "DungeonReward/ClaimOptimistic") != null || isRetryable)
+        var bro = await BFuncInvoker.InvokeAsync("DungeonReward", BuildRewardParam(rewardID, 0, claimKey),
+            BFuncInvoker.RETRY_MAX);
+        if (BFuncResponseHandler.Parse(bro, "DungeonReward/ClaimOptimistic") != null)
             return;
 
         ContentsManager.Instance.Get<InventoryContents>().RemoveStackableItem(appliedDic);

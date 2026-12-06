@@ -70,6 +70,7 @@ public class DungeonProgress
     public int Score;
     public int EntryPartyIndex;
     public List<DungeonEntryMember> EntryParty = new();
+    public bool TookDamage;
 
     public void Init(DungeonSO data, int difficultyPhase)
     {

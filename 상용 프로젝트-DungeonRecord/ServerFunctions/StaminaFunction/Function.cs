@@ -2,6 +2,7 @@ using Amazon.Lambda.Core;
 using BackEnd;
 using Newtonsoft.Json;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using BackendSharedLib;
 
@@ -10,7 +11,7 @@ using BackendSharedLib;
 namespace BackendFunction
 {
     /// <summary>
-    /// stamina는 클라에서 저장, 재화만 검증
+    /// 스태미나 충전. type=item이면 회복 아이템 1개, 그 외는 젬으로 충전한다.
     /// </summary>
     public class BFunc
     {
@@ -19,10 +20,12 @@ namespace BackendFunction
             try
             {
                 Backend.Initialize(ref stream);
+                ReadBatcher.Clear();
+                WriteBatcher.Clear();
 
-                string tableID = Backend.Content["tableID"].ToString();
+                string gameConfigTableID = Backend.Content["gameConfigTableID"].ToString();
 
-                var tableResult = StaminaConfigTable.Set(tableID);
+                var tableResult = GameConfigTable.Set(gameConfigTableID);
                 if (!string.IsNullOrEmpty(tableResult))
                     return ReturnObject.Error(8000, tableResult);
 
@@ -32,25 +35,48 @@ namespace BackendFunction
 
                 var userJson = bro.FlattenRows()[0]["userData"];
                 var userData = JsonConvert.DeserializeObject<UserData>(userJson.ToJson());
-                var config = StaminaConfigTable.Config;
+                if (RequestGuard.TryReplay(userData, out var replay))
+                    return replay;
 
-                int gemID = (int)CurrencyKey.GEM;
-                if (!userData.Balances.TryGetValue(gemID, out int ownedGem) || ownedGem < config.GemRechargeCost)
+                var now = DateTime.UtcNow;
+                var record = StaminaCalc.Commit(userData, now);
+
+                if (Backend.HasKey("type") && Backend.Content["type"].ToString() == "item")
                 {
-                    var sParam = new Param();
-                    sParam.Add("msg", $"Not enough gems. Owned: {ownedGem}, Required: {config.GemRechargeCost}");
-                    return ReturnObject.Suspect(sParam);
+                    var costs = new List<TransactionItemSpec>
+                    {
+                        new() { ID = GameConfigTable.GetValue("StaminaItemID"), Amount = 1 }
+                    };
+                    RewardService.GiveReward(new List<TransactionItemSpec>(), RewardFullPolicy.Overflow,
+                        gameConfigTableID, userData, costs, flush: false);
+                    record.CurStamina += GameConfigTable.GetValue("StaminaItemAmount");
+                }
+                else
+                {
+                    StaminaCalc.ResetDailyIfNeeded(record, now);
+                    if (record.DailyGemRechargeCount >= GameConfigTable.GetValue("StaminaGemDailyMax"))
+                        return ReturnObject.Error(6004, $"Daily gem recharge limit. count={record.DailyGemRechargeCount}");
+
+                    int gemCost = GameConfigTable.GetValue("StaminaGemCost");
+                    int gemID = (int)CurrencyKey.GEM;
+                    if (!userData.Balances.TryGetValue(gemID, out int ownedGem) || ownedGem < gemCost)
+                    {
+                        var sParam = new Param();
+                        sParam.Add("msg", $"Not enough gems. Owned: {ownedGem}, Required: {gemCost}");
+                        return ReturnObject.Suspect(sParam);
+                    }
+
+                    userData.Balances[gemID] = ownedGem - gemCost;
+                    record.DailyGemRechargeCount++;
+                    record.CurStamina += GameConfigTable.GetValue("StaminaGemAmount");
                 }
 
-                userData.Balances[gemID] = ownedGem - config.GemRechargeCost;
+                var resultJson = JsonConvert.SerializeObject(record);
+                var writeResult = RequestGuard.Commit(userData, resultJson);
+                if (!string.IsNullOrEmpty(writeResult))
+                    return ReturnObject.Error(writeResult);
 
-                var userParam = new Param();
-                userParam.Add("userData", userData);
-                bro = Backend.GameData.Update("UserData", new Where(), userParam);
-                if (!bro.IsSuccess())
-                    return ReturnObject.Error($"{bro.ErrorCode} : {bro.Message}");
-
-                return ReturnObject.Success();
+                return ReturnObject.Success(resultJson);
             }
             catch (RewardException re)
             {
@@ -58,7 +84,7 @@ namespace BackendFunction
             }
             catch (Exception e)
             {
-                return ReturnObject.Error(8000, e.Message);
+                return ReturnObject.Error(8001, e.Message);
             }
         }
     }

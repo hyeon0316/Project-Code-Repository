@@ -19,15 +19,19 @@ on:
         description: 'Skip Play Console upload'
         type: boolean
         default: false
+      enable_log:
+        description: 'Define ENABLE_HDEBUG (HDebug logs in release build, Play-uploadable)'
+        type: boolean
+        default: false
       version_bump:
         description: 'bundleVersion bump type'
         type: choice
         options: [patch, minor, major, none]
         default: patch
-      vcode_bump:
-        description: 'Bump AndroidBundleVersionCode (+1)'
-        type: boolean
-        default: true
+      play_track:
+        description: 'Play Console track (internal, or closed testing track name e.g. Test)'
+        type: string
+        default: internal
 
 permissions:
   contents: write
@@ -47,11 +51,13 @@ jobs:
     with:
       dry_run: ${{ inputs.dry_run }}
       version_bump: ${{ inputs.version_bump }}
-      vcode_bump: ${{ inputs.vcode_bump }}
+      enable_log: ${{ inputs.enable_log }}
     secrets: inherit
 
   upload-play:
     if: ${{ !cancelled() && !inputs.skip_play_upload && !inputs.dry_run && needs.build-aab.result == 'success' }}
     needs: build-aab
     uses: ./.github/workflows/_upload-play.yml
+    with:
+      track: ${{ inputs.play_track }}
     secrets: inherit

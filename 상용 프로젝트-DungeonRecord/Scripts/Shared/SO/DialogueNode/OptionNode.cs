@@ -10,6 +10,7 @@ public class DialogueNodeOption
     public string Option;
     public DialogueNode ConnectingNode;
     public Action Callback;
+    [NonSerialized] public EDialogueOptionType Type;
 
     public DialogueNodeOption(string sentence, string option)
     {
@@ -17,10 +18,11 @@ public class DialogueNodeOption
         Option = option;
     }
 
-    public DialogueNodeOption(string sentence, Action callback)
+    public DialogueNodeOption(string sentence, Action callback, EDialogueOptionType type)
     {
         Sentence = sentence;
         Callback = callback;
+        Type = type;
     }
 }
 

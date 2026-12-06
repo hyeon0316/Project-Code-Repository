@@ -13,6 +13,7 @@ namespace BackendFunction
     public static class DungeonRewardTable
     {
         public static Dictionary<string, List<DungeonRewardEntry>> Entries = new();
+        public static Dictionary<string, int> StaminaCosts = new();
         private static string cacheChartID = "";
 
         public static string Set(string chartID)
@@ -21,6 +22,7 @@ namespace BackendFunction
                 return string.Empty;
 
             Entries.Clear();
+            StaminaCosts.Clear();
 
             var bro = Backend.Chart.GetChartContents(chartID);
             if (!bro.IsSuccess())
@@ -40,6 +42,7 @@ namespace BackendFunction
                 if (!Entries.ContainsKey(rewardID))
                     Entries.Add(rewardID, new List<DungeonRewardEntry>());
                 Entries[rewardID].Add(entry);
+                StaminaCosts[rewardID] = int.Parse(row["StaminaCost"].ToString());
             }
 
             cacheChartID = chartID;

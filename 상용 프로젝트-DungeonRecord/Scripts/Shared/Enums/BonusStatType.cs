@@ -12,12 +12,12 @@ public enum EBonusStatType
     DEFPercent = 1 << 6,
     DEFFlat = 1 << 7,
     SpeedFlat = 1 << 8,
-    EnergyRegen = 1 << 9,
+    MPRegen = 1 << 9,
     CRITRate = 1 << 10,
     StunResistRate = 1 << 11,
     BleedResistRate = 1 << 12,
     BlightResistRate = 1 << 13,
 
-    Percent = HPPercent | MPPercent | ATKPercent | DEFPercent | EnergyRegen
+    Percent = HPPercent | MPPercent | ATKPercent | DEFPercent | MPRegen
         | CRITRate | StunResistRate | BleedResistRate | BlightResistRate,
 }

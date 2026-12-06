@@ -45,12 +45,13 @@ public static class BDatabase
     public static StaminaConfigEntry StaminaConfig = new();
     public static List<ExpEntry> ExpEntries;
     public static Dictionary<int, List<LevelRewardEntry>> LevelRewardDic = new();
-    public static List<InventoryConfigEntry> InventoryConfigEntries;
+    public static List<GameConfigEntry> GameConfigEntries;
     public static Dictionary<string, MissionEntry> MissionDic = new();
     public static List<DailyMissionRewardEntry> DailyMissionRewards = new();
     public static Dictionary<string, TransactionItemSpec[]> QuestRewardDic = new();
     public static Dictionary<int, List<DungeonWearableDropEntry>> DungeonWearableDropDic = new();
     public static Dictionary<string, List<DungeonRewardEntry>> DungeonRewardDic = new();
+    public static Dictionary<string, int> DungeonStaminaCostDic = new();
     public static List<GachaBannerEntry> GachaBannerEntries = new();
     public static GachaRuleEntry GachaRuleEntry;
     public static List<int> GachaAWeaponPool = new();
@@ -284,19 +285,6 @@ public static class BDatabase
         }
     }
 
-    public static void SetStaminaConfigEntry(string json)
-    {
-        var jsonData = JsonMapper.ToObject(json);
-        if (jsonData.Count > 0)
-        {
-            StaminaConfig.MaxStamina = int.Parse(jsonData[0]["MaxStamina"].ToString());
-            StaminaConfig.RecoveryIntervalSeconds = int.Parse(jsonData[0]["RecoveryIntervalSeconds"].ToString());
-            StaminaConfig.GemRechargeCost = int.Parse(jsonData[0]["GemRechargeCost"].ToString());
-            StaminaConfig.GemRechargeAmount = int.Parse(jsonData[0]["GemRechargeAmount"].ToString());
-            StaminaConfig.MaxDailyGemRechargeCount = int.Parse(jsonData[0]["MaxDailyGemRechargeCount"].ToString());
-        }
-    }
-
     public static void SetExpEntry(string json)
     {
         ExpEntries = JsonConvert.DeserializeObject<List<ExpEntry>>(json);
@@ -358,9 +346,15 @@ public static class BDatabase
         }
     }
 
-    public static void SetInventoryConfigEntry(string json)
+    public static void SetGameConfigEntry(string json)
     {
-        InventoryConfigEntries = JsonConvert.DeserializeObject<List<InventoryConfigEntry>>(json);
+        GameConfigEntries = JsonConvert.DeserializeObject<List<GameConfigEntry>>(json);
+        StaminaConfig.MaxStamina = GetGameConfig("MaxStamina").Value;
+        StaminaConfig.RecoveryIntervalSeconds = GetGameConfig("StaminaRecoverySec").Value;
+        StaminaConfig.GemRechargeCost = GetGameConfig("StaminaGemCost").Value;
+        StaminaConfig.GemRechargeAmount = GetGameConfig("StaminaGemAmount").Value;
+        StaminaConfig.MaxDailyGemRechargeCount = GetGameConfig("StaminaGemDailyMax").Value;
+        StaminaConfig.ItemRechargeAmount = GetGameConfig("StaminaItemAmount").Value;
     }
 
     public static void SetMissionEntry(string json)
@@ -428,9 +422,11 @@ public static class BDatabase
     {
         var jsonData = JsonMapper.ToObject(json);
         DungeonRewardDic.Clear();
+        DungeonStaminaCostDic.Clear();
         for (int i = 0; i < jsonData.Count; i++)
         {
             string rewardID = jsonData[i]["RewardID"].ToString();
+            DungeonStaminaCostDic[rewardID] = int.Parse(jsonData[i]["StaminaCost"].ToString());
             var entry = new DungeonRewardEntry();
             entry.ItemID = int.Parse(jsonData[i]["ItemID"].ToString());
             entry.Min = int.Parse(jsonData[i]["Min"].ToString());
@@ -446,6 +442,11 @@ public static class BDatabase
     }
 
     /// <summary>장비 보상이 섞여 있는지. 장비 롤링 테이블이 필요한지 판정하는 데 쓴다.</summary>
+    public static int GetDungeonStaminaCost(string rewardID)
+    {
+        return DungeonStaminaCostDic.GetValueOrDefault(rewardID);
+    }
+
     public static bool HasWearableReward(string rewardID)
     {
         if (!DungeonRewardDic.TryGetValue(rewardID, out var rewards))
@@ -674,6 +675,12 @@ public static class BDatabase
         return null;
     }
 
+    public static float GetSkillScalingValue(string skillID, int level)
+    {
+        var growth = GetSkillGrowth(skillID, level);
+        return growth != null ? growth.ScalingValue : 1f;
+    }
+
 
     public static List<TransactionItemSpec> GetSkillLevelUpCost(string id, int level)
     {
@@ -723,14 +730,14 @@ public static class BDatabase
         return effect.GetDescription();
     }
 
-    public static InventoryConfigEntry GetInventoryConfig(string id)
+    public static GameConfigEntry GetGameConfig(string id)
     {
-        foreach (var entry in InventoryConfigEntries)
+        foreach (var entry in GameConfigEntries)
         {
             if (entry.ConfigID == id)
                 return entry;
         }
-        HDebug.LogError($"Failed to find inventory config. {id}");
+        HDebug.LogError($"Failed to find game config. {id}");
         return null;
     }
 

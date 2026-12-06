@@ -84,15 +84,31 @@ public abstract class CommonMessagePopupPararm : BasePopupParam
 public class OKPopupParam : CommonMessagePopupPararm
 {
     private Action m_OkCallback;
+    private Action<string> m_InputCallback;
 
     public void SetEvent(Action ok)
     {
         m_OkCallback = ok;
     }
 
+    public void SetEvent(Action<string> ok)
+    {
+        m_InputCallback = ok;
+    }
+
     public override void OK()
     {
         m_OkCallback?.Invoke();
+    }
+
+    public void OK(string input)
+    {
+        m_InputCallback?.Invoke(input);
+    }
+
+    public bool HasInputEvent()
+    {
+        return m_InputCallback != null;
     }
 
     public override EMessageOption GetOption()

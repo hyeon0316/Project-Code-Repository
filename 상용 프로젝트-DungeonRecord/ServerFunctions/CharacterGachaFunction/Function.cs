@@ -17,8 +17,6 @@ namespace BackendFunction
             try
             {
                 Backend.Initialize(ref stream);
-                if (WarmUp.IsRequest())
-                    return ReturnObject.Success();
                 ReadBatcher.Clear();
                 WriteBatcher.Clear();
 
@@ -26,7 +24,7 @@ namespace BackendFunction
                 var bannerTableID = Backend.Content["bannerTableID"].ToString();
                 var aWeaponPoolTableID = Backend.Content["aWeaponPoolTableID"].ToString();
                 var bWeaponPoolTableID = Backend.Content["bWeaponPoolTableID"].ToString();
-                var inventoryConfigTableID = Backend.Content["inventoryConfigTableID"].ToString();
+                var gameConfigTableID = Backend.Content["gameConfigTableID"].ToString();
                 var isNormalBanner = Backend.HasKey("isNormal");
                 int drawCount = Backend.HasKey("isTenPull") ? 10 : 1;
 
@@ -34,7 +32,7 @@ namespace BackendFunction
                 if (!string.IsNullOrEmpty(tableResult))
                     return ReturnObject.Error(tableResult);
 
-                var configResult = InventoryConfigTable.Set(inventoryConfigTableID);
+                var configResult = GameConfigTable.Set(gameConfigTableID);
                 if (!string.IsNullOrEmpty(configResult))
                     return ReturnObject.Error(configResult);
 
@@ -51,7 +49,7 @@ namespace BackendFunction
                 var characterRecords = JsonConvert.DeserializeObject<List<CharacterRecord>>(readResult["OwnedCharacterData"]["characters"].ToJson());
 
                 int ownedWeaponCount = readResult["Inventory_Equip"]["weapons"].Count;
-                if (ownedWeaponCount + drawCount > InventoryConfigTable.GetValue("Weapon"))
+                if (ownedWeaponCount + drawCount > GameConfigTable.GetValue("Weapon"))
                     return ReturnObject.Error(6005, "InventoryFull: Not enough weapon slot");
 
                 int ownedTicket = userData.Balances.GetValueOrDefault((int)CurrencyKey.GachaTicket);
@@ -131,7 +129,7 @@ namespace BackendFunction
                 if (weaponRewards.Count > 0)
                 {
                     var rewardResult = RewardService.GiveReward(
-                        weaponRewards, RewardFullPolicy.Overflow, inventoryConfigTableID, userData, flush: false);
+                        weaponRewards, RewardFullPolicy.Overflow, gameConfigTableID, userData, flush: false);
 
                     var instanceIDs = new List<long>(rewardResult.EquipItemDic.Keys);
                     int idx = 0;

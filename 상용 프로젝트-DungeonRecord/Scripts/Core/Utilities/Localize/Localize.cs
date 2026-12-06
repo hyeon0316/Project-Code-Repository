@@ -14,6 +14,7 @@ public static class Localize
     private const string SYSTEM_ADDRESSABLE_KEY = "Assets/Jsons/Localize_System.json";
     private const string DIALOGUE_ADDRESSABLE_KEY = "Assets/Jsons/Localize_Dialogue.json";
     private const string TERMS_ADDRESSABLE_KEY = "Assets/Jsons/Localize_Terms.json";
+    private const string EFFECT_ADDRESSABLE_KEY = "Assets/Jsons/Localize_Effect.json";
     private const string BUILT_IN_ADDRESSABLE_KEY = "Assets/Jsons/Localize_Built_In.json";
 
     public static Action OnLanguageChanged;
@@ -57,19 +58,25 @@ public static class Localize
         if (!HasBuiltInInit)
             await InitBuiltInAsync();
 
-        await LoadTableAsync(SYSTEM_ADDRESSABLE_KEY);
-        await LoadTableAsync(DIALOGUE_ADDRESSABLE_KEY);
-        await LoadTableAsync(TERMS_ADDRESSABLE_KEY);
+        bool isSystemLoaded = await LoadTableAsync(SYSTEM_ADDRESSABLE_KEY);
+        bool isDialogueLoaded = await LoadTableAsync(DIALOGUE_ADDRESSABLE_KEY);
+        bool isTermsLoaded = await LoadTableAsync(TERMS_ADDRESSABLE_KEY);
+        bool isEffectLoaded = await LoadTableAsync(EFFECT_ADDRESSABLE_KEY);
 
         RebuildDataTable();
+
+        // Built-in 테이블과 달리 원격 번들이라 실패 시 호출부(Startup)가 에러 팝업을 띄우도록 던진다.
+        if (!isSystemLoaded || !isDialogueLoaded || !isTermsLoaded || !isEffectLoaded)
+            throw new Exception($"[{TAG}] Failed to load remote localize tables");
     }
 
-    private static async UniTask LoadTableAsync(string addressableKey)
+    private static async UniTask<bool> LoadTableAsync(string addressableKey)
     {
         var handle = Addressables.LoadAssetAsync<TextAsset>(addressableKey);
         var textAsset = await handle.Task;
+        bool isLoaded = textAsset != null;
 
-        if (textAsset != null)
+        if (isLoaded)
         {
             ParseJson(textAsset.text);
         }
@@ -79,13 +86,13 @@ public static class Localize
         }
 
         Addressables.Release(handle);
+        return isLoaded;
     }
 
     private static void ParseJson(string json)
     {
         var rows = JsonConvert.DeserializeObject<List<Dictionary<string, string>>>(json) ?? new();
         rawRows.AddRange(rows);
-        Debug.Log($"[{TAG}] ParseJson() rows={rows.Count} total={rawRows.Count}");
     }
 
     public static void RebuildDataTable()

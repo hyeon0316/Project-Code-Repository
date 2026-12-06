@@ -10,7 +10,7 @@ namespace BackendFunction
 {
     public static class WearableGiver
     {
-        public static Stream Give(string rewardID, string rewardTableID, string inventoryConfigTableID)
+        public static Stream Give(string rewardID, string rewardTableID, string gameConfigTableID, string expTableID)
         {
             int underscoreIdx = rewardID.IndexOf('_');
             if (underscoreIdx < 0 || !int.TryParse(rewardID.AsSpan(underscoreIdx + 1), out int worldModPhase))
@@ -32,10 +32,6 @@ namespace BackendFunction
             if (!string.IsNullOrEmpty(mainStatResult))
                 return ReturnObject.Error(mainStatResult);
 
-            var configResult = InventoryConfigTable.Set(inventoryConfigTableID);
-            if (!string.IsNullOrEmpty(configResult))
-                return ReturnObject.Error(configResult);
-
             if (!DungeonWearableDropTable.Entries.TryGetValue(worldModPhase, out var dropEntries) || dropEntries.Count == 0)
                 return ReturnObject.Error($"No drop entries for worldModPhase {worldModPhase}");
 
@@ -44,12 +40,12 @@ namespace BackendFunction
 
             foreach (var c in candidates)
             {
-                if (!ItemID.IsWearable(c.ItemID) && !ItemID.IsExp(c.ItemID))
-                    return ReturnObject.Error(5001, $"Non-wearable/exp item mixed in reward pool: {c.ItemID}");
+                if (ItemID.IsWeapon(c.ItemID) || ItemID.IsCharacter(c.ItemID))
+                    return ReturnObject.Error(5001, $"Weapon/character item mixed in reward pool: {c.ItemID}");
             }
 
             var wearableCands = candidates.Where(c => ItemID.IsWearable(c.ItemID)).ToList();
-            var expCands = candidates.Where(c => ItemID.IsExp(c.ItemID)).ToList();
+            var extraCands = candidates.Where(c => !ItemID.IsWearable(c.ItemID)).ToList();
             if (wearableCands.Count == 0)
                 return ReturnObject.Error(5000, $"No wearable candidates for rewardID {rewardID}");
 
@@ -65,15 +61,28 @@ namespace BackendFunction
                 totalSubStatCount += GetSubStatCount(drop.Rarity) * count;
             }
 
-            var invenBro = Backend.GameData.GetMyData("Inventory_Equip", new Where());
-            if (!invenBro.IsSuccess())
-                return ReturnObject.Error($"Get inventory failed: {invenBro.ErrorCode}");
+            bool useStamina = Backend.HasKey("stamina");
+            ReadBatcher.EnqueueRead("Inventory_Equip");
+            if (useStamina)
+                ReadBatcher.EnqueueRead("UserData");
+            var readResult = ReadBatcher.Flush();
+            if (readResult.ContainsKey("error"))
+                return ReturnObject.Error($"Get inventory failed: {readResult["error"]}");
 
-            var invenJsonData = invenBro.FlattenRows()[0];
+            UserData userData = null;
+            if (useStamina)
+            {
+                userData = JsonConvert.DeserializeObject<UserData>(readResult["UserData"]["userData"].ToJson());
+                if (RequestGuard.TryReplay(userData, out var replay))
+                    return replay;
+
+                var staminaError = DungeonStamina.TryConsume(userData, rewardID, gameConfigTableID);
+                if (staminaError != null)
+                    return staminaError;
+            }
+
+            var invenJsonData = readResult["Inventory_Equip"];
             var ownedItems = JsonConvert.DeserializeObject<Dictionary<long, string>>(invenJsonData["wearables"].ToJson());
-
-            if (ownedItems.Count + totalCount > InventoryConfigTable.GetValue("Wearable"))
-                return ReturnObject.Error(6004, "No free slot available in inventory");
 
             var rewardItemIDs = new List<int>(totalCount);
             var rewardRarities = new List<int>(totalCount);
@@ -111,14 +120,13 @@ namespace BackendFunction
                 return ReturnObject.Error("Get subStat probabilitys failed" + subBro.ToString());
 
             var subJsonData = subBro.GetFlattenJSON()["elements"];
-            var rewardResult = new InventoryChangeResult();
+            var result = new TransactionResult();
             int subOffset = 0;
             for (int i = 0; i < totalCount; i++)
             {
                 int itemID = rewardItemIDs[i];
                 int rarity = rewardRarities[i];
                 string subTypeName = ItemID.GetEquipSubTypeName(itemID);
-                bool isLock = ItemID.IsRarityLocked(itemID);
 
                 var subStats = new List<BonusStat>();
                 int subCount = GetSubStatCount(rarity);
@@ -132,42 +140,42 @@ namespace BackendFunction
                 string mainStatType = newItemMainStatDic[subTypeName][0];
                 newItemMainStatDic[subTypeName].RemoveAt(0);
                 string subStatStr = JsonConvert.SerializeObject(subStats);
-                string newItem = $"{itemID}|0|{isLock}|{mainStatType}|{subStatStr}";
-                long newID = DateTime.UtcNow.Ticks + i;
+                string newItem = $"{itemID}|0|{mainStatType}|{subStatStr}";
+                long newID = InstanceIdGen.Next();
                 ownedItems.Add(newID, newItem);
-                rewardResult.EquipItemDic.Add(newID, newItem);
+                result.EquipItemDic.Add(newID, newItem);
             }
 
             var param = new Param();
             param.Add("wearables", ownedItems);
             WriteBatcher.EnqueueWrite("Inventory_Equip", param);
 
-            long gainedExp = 0;
-            if (expCands.Count > 0)
+            if (extraCands.Count > 0)
             {
-                var userBro = Backend.GameData.GetMyData("UserData", new Where());
-                if (!userBro.IsSuccess())
-                    return ReturnObject.Error($"Get UserData failed: {userBro.ErrorCode}");
+                var extraRewards = new List<TransactionItemSpec>(extraCands.Count);
+                foreach (var c in extraCands)
+                    extraRewards.Add(new TransactionItemSpec { ID = c.ItemID, Amount = rand.Next(c.Min, c.Max + 1) });
 
-                var userData = JsonConvert.DeserializeObject<UserData>(userBro.FlattenRows()[0]["userData"].ToJson());
-                foreach (var c in expCands)
-                {
-                    int amt = rand.Next(c.Min, c.Max + 1);
-                    gainedExp += amt;
-                    userData.TotalExp += amt;
-                }
-
-                var userParam = new Param();
-                userParam.Add("userData", userData);
-                WriteBatcher.EnqueueWrite("UserData", userParam);
+                var extraResult = RewardService.GiveReward(extraRewards, RewardFullPolicy.Overflow, gameConfigTableID, userData, null, expTableID, flush: !useStamina);
+                result.StackableDic = extraResult.StackableDic;
+                result.GainedExp = extraResult.GainedExp;
+            }
+            else if (!useStamina)
+            {
+                var writeResult = WriteBatcher.Flush();
+                if (!string.IsNullOrEmpty(writeResult))
+                    return ReturnObject.Error(writeResult);
             }
 
-            var writeResult = WriteBatcher.Flush();
-            if (!string.IsNullOrEmpty(writeResult))
-                return ReturnObject.Error(writeResult);
+            if (!useStamina)
+                return ReturnObject.Success(JsonConvert.SerializeObject(result));
 
-            var result = new RewardResult { Inventory = rewardResult, GainedExp = gainedExp };
-            return ReturnObject.Success(JsonConvert.SerializeObject(result));
+            result.Stamina = userData.Stamina;
+            var resultJson = JsonConvert.SerializeObject(result);
+            var commitResult = RequestGuard.Commit(userData, resultJson);
+            if (!string.IsNullOrEmpty(commitResult))
+                return ReturnObject.Error(commitResult);
+            return ReturnObject.Success(resultJson);
         }
 
         private static int GetSubStatCount(int rarity)

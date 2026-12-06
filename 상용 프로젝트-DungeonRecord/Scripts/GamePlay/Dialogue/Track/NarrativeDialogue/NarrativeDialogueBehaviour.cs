@@ -24,11 +24,11 @@ public class NarrativeDialogueBehaviour : PlayableBehaviour
             return;
 
         m_IsPlayed = true;
-        m_Director.Pause();
+        m_Director.playableGraph.GetRootPlayable(0).SetSpeed(0);
 
         DialogueManager.Instance.PlayNarrativeLine(LocalizeKey, TypingSpeed, KeepVisibleAfter, () =>
         {
-            m_Director.Play();
+            m_Director.playableGraph.GetRootPlayable(0).SetSpeed(1);
         });
     }
 }

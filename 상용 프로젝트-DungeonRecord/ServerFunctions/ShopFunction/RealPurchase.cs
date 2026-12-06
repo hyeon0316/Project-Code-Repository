@@ -25,7 +25,7 @@ namespace BackendFunction
     {
         private const int RECEIPT_TOKEN_KEEP_COUNT = 50;
 
-        public static Stream Run(string inventoryConfigTableID)
+        public static Stream Run(string gameConfigTableID)
         {
             var productID = Backend.Content["productID"].ToString();
             var token = Backend.Content["token"].ToString();
@@ -172,7 +172,7 @@ namespace BackendFunction
                     new List<TransactionItemSpec> { target.RewardSpecs[0] };
             }
 
-            var change = RewardService.GiveReward(rewardsToGive, RewardFullPolicy.Overflow, inventoryConfigTableID, flush: false);
+            var change = RewardService.GiveReward(rewardsToGive, RewardFullPolicy.Overflow, gameConfigTableID, flush: false);
             EnqueueShopRecordWrite(records, receiptGrants, grant, change);
 
             var writeResult = WriteBatcher.Flush();

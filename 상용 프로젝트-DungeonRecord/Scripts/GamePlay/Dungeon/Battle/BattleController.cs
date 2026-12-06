@@ -23,7 +23,7 @@ public class BattleController : MonoBehaviour, GlobalEvent<DungeonContentsParam>
     private List<DungeonUnit> m_PriorityOrder;
     private DungeonUnit m_CurCharacter;
     private bool m_IsChanging;
-    private bool m_IsActionPhase;
+    private bool m_IsBattleSpeedActive;
     private DungeonContents m_Contents;
 
     private void Awake()
@@ -39,26 +39,31 @@ public class BattleController : MonoBehaviour, GlobalEvent<DungeonContentsParam>
 
     private async UniTask StartAsync()
     {
-        m_Contents.SetEnemyScreenPos(m_EnemyTrs);
-        if (m_Contents.IsEntered) LoadMainParty(); else SetMainParty();
-
-        bool isResumeBattle = m_Contents.IsEntered
-            && m_Contents.DungeonProgress.StageType == EDungeonState.Battle;
-
-        //전투 세팅 전에 종료된 경우 맵으로 되돌린다.
-        if (isResumeBattle && m_Contents.DungeonProgress.Battle.EnemyRecords.Count == 0)
+        try
         {
-            isResumeBattle = false;
-            m_Contents.DungeonProgress.StageType = EDungeonState.Map;
-            m_Contents.SaveProgress();
+            m_Contents.SetEnemyScreenPos(m_EnemyTrs);
+            if (m_Contents.IsEntered) LoadMainParty(); else SetMainParty();
+
+            bool isResumeBattle = m_Contents.IsEntered
+                && m_Contents.DungeonProgress.StageType == EDungeonState.Battle;
+
+            //전투 세팅 전에 종료된 경우 맵으로 되돌린다.
+            if (isResumeBattle && m_Contents.DungeonProgress.Battle.EnemyRecords.Count == 0)
+            {
+                isResumeBattle = false;
+                m_Contents.DungeonProgress.StageType = EDungeonState.Map;
+                m_Contents.SaveProgress();
+            }
+
+            if (isResumeBattle)
+                SetBattle();
+
+            await UIManager.Instance.PageSystem.GoAsync(Pages_DungeonMainUI.AssetID, loadingType: ELoadingType.None);
         }
-
-        if (isResumeBattle)
-            SetBattle();
-
-        await UIManager.Instance.PageSystem.GoAsync(Pages_DungeonMainUI.AssetID, loadingType: ELoadingType.None);
-        UIManager.Instance.SetLoadingUI(ELoadingType.Background, false);
-
+        finally
+        {
+            UIManager.Instance.SetLoadingUI(ELoadingType.Background, false);
+        }
     }
 
     private void OnDestroy()
@@ -69,7 +74,7 @@ public class BattleController : MonoBehaviour, GlobalEvent<DungeonContentsParam>
 
     private void SetBattleSpeedActive(bool isActive)
     {
-        m_IsActionPhase = isActive;
+        m_IsBattleSpeedActive = isActive;
         Time.timeScale = isActive
             ? PlayerPrefs.GetFloat(GlobalVariable.PREFS_BATTLE_SPEED_KEY, GlobalVariable.BATTLE_SPEEDS[0])
             : 1f;
@@ -120,6 +125,7 @@ public class BattleController : MonoBehaviour, GlobalEvent<DungeonContentsParam>
 
     private async UniTask StartBattle()
     {
+        SetBattleSpeedActive(true);
         m_Contents.HudInitialized.Invoke(m_Allies, m_Enemies);
         await UniTask.WaitForSeconds(2);
         _ = NextAction();
@@ -946,15 +952,11 @@ public class BattleController : MonoBehaviour, GlobalEvent<DungeonContentsParam>
             case DungeonContentsParam.EType.UseItem:
                 _ = UseSelectedItem();
                 break;
-            case DungeonContentsParam.EType.SetActionPhase:
-                SetBattleSpeedActive(true);
-                break;
             case DungeonContentsParam.EType.ChangeBattleSpeed:
-                if (m_IsActionPhase)
+                if (m_IsBattleSpeedActive)
                     SetBattleSpeedActive(true);
                 break;
             case DungeonContentsParam.EType.SetPreparePhase:
-                SetBattleSpeedActive(false);
                 ShowAllCharacter();
                 m_Contents.HudAllShowed.Invoke();
                 m_DungeonCamera.MoveToPreparePhase();

@@ -11,13 +11,18 @@ public class AllyUnit : DungeonUnit
 {
     public static AssetID AssetID = new("Assets/Prefabs/Character/Ally.prefab");
 
+    public override bool IsAlly { get { return true; } }
+
     public ECharacterType Type { get; private set; }
+    public Ally Owner { get; private set; }
+    public int PartyIndex { get; set; }
+    protected override string TypeKey { get { return Type.ToString(); } }
 
     /// <summary>
     /// 완성 세트가 가진 조건형 효과. 한 세트도 효과마다 트리거가 달라 개별 항목으로 편다.
     /// 장비는 아군만 착용하므로 여기서 관리한다.
     /// </summary>
-    private List<(EffectTriggerType TriggerType, string EffectID)> m_SetsEffects = new();
+    private List<(EffectTriggerType TriggerType, string EffectID, string SetsID)> m_SetsEffects = new();
     private HashSet<int> m_MpPenalties = new();
 
     public void Init(string id, DungeonCharacterRecord record = null)
@@ -25,19 +30,19 @@ public class AllyUnit : DungeonUnit
         ID = id;
         var type = Enum.Parse<ECharacterType>(id);
         var baseInfo = SODatabase.GetCharacterBaseInfo(type);
-        State = ContentsManager.Instance.Get<CharacterDataContents>().FindOwnedCharacter(type);
+        Owner = ContentsManager.Instance.Get<CharacterDataContents>().FindOwnedCharacter(type);
+        State = Owner.CloneStats();
         //시작 캐릭터는 플레이어 본인이므로 닉네임으로 표시한다.
         Name = UserManager.Instance.UserData.StartingCharacter == type ?
             UserManager.Instance.Profile.NickName : baseInfo.Name;
+        InitPassiveSkill(baseInfo.PassiveSkillGroup);
+        InitDupePassive(Owner);
         CurHp = Mathf.RoundToInt(State.MaxHp.ResultValue);
         CurMp = State.MaxMp.ResultValue;
         SetFacingRight(true);
         Animator.SetController(baseInfo.DungeonAnimator);
-        InitPassiveSkill(baseInfo.PassiveSkillGroup);
-        InitDupePassive(State as Ally);
-        InitSetsEffect(State as Ally);
+        InitSetsEffect(Owner);
         InitActiveSkill(baseInfo.ActiveSkills);
-        ApplyOnBattleStartPassive();
         Type = type;
 
         if (record != null)
@@ -45,7 +50,14 @@ public class AllyUnit : DungeonUnit
             CurHp = record.Hp;
             CurMp = record.Mp;
             TransformIndex = record.TransformIndex;
+            PartyIndex = record.PartyIndex;
         }
+    }
+
+    public void ApplyEntryState(float hpRate, float mpRate)
+    {
+        CurHp = Mathf.Max(1, Mathf.RoundToInt(State.MaxHp.ResultValue * hpRate));
+        CurMp = State.MaxMp.ResultValue * mpRate;
     }
 
     /// <summary>
@@ -65,7 +77,7 @@ public class AllyUnit : DungeonUnit
                 if (entry.TriggerTypes[i] == EffectTriggerType.None)
                     continue;
 
-                m_SetsEffects.Add((entry.TriggerTypes[i], entry.Effects[i]));
+                m_SetsEffects.Add((entry.TriggerTypes[i], entry.Effects[i], entry.SetsID));
             }
         }
     }
@@ -85,7 +97,23 @@ public class AllyUnit : DungeonUnit
             if (effect == null)
                 continue;
 
-            EffectExecutor.Execute(effect, new EffectContext(this, this));
+            EffectExecutor.Execute(effect, new EffectContext(this, this, source: setsEffect.SetsID));
+        }
+
+        var activeCards = ContentsManager.Instance.Get<DungeonContents>().DungeonProgress.ActiveCards;
+        foreach (var card in activeCards.OfType<StatCard>())
+        {
+            foreach (var trigger in card.TriggerEffects)
+            {
+                if (trigger.TriggerType != triggerType)
+                    continue;
+
+                var effect = BDatabase.GetEffect(trigger.EffectID);
+                if (effect == null)
+                    continue;
+
+                EffectExecutor.Execute(effect, new EffectContext(this, this, source: card.name));
+            }
         }
     }
 
@@ -95,23 +123,30 @@ public class AllyUnit : DungeonUnit
         UseMp(skill.MpCost);
         var context = new SkillMotionContext(this, targets.Cast<ISkillVisual>().ToList(), camera);
         await skill.PlayMotion(context);
-        int skillLevel = State is Ally ally ? ally.GetSkillLevel(skill.ID) : 1;
-        var skillGrowth = BDatabase.GetSkillGrowth(skill.ID, skillLevel);
-        float scalingValue = skillGrowth != null ? skillGrowth.ScalingValue : 1f;
+        float scalingValue = GetSkillScalingValue(skill.ID);
         foreach (var effectID in skill.EffectIDs)
         {
             var effect = BDatabase.GetEffect(effectID);
             if (effect == null)
                 continue;
+            float effectScaling = effect.EffectType == EffectType.Damage ? scalingValue : 1f;
             foreach (var target in targets)
-                EffectExecutor.Execute(effect, new EffectContext(this, target, scalingValue));
+                EffectExecutor.Execute(effect, new EffectContext(this, target, effectScaling, skill.ID));
         }
+    }
+
+    public override float GetSkillScalingValue(string skillID)
+    {
+        return BDatabase.GetSkillScalingValue(skillID, Owner.GetSkillLevel(skillID));
     }
 
     public void RestoreMp(int mp)
     {
-        //TODO: 회복 연출
+        float prevMp = CurMp;
         CurMp = Mathf.Min(CurMp + mp, State.MaxMp.ResultValue);
+        int restored = Mathf.RoundToInt(CurMp - prevMp);
+        if (restored > 0)
+            ContentsManager.Instance.Get<DungeonContents>().HudMpRestored?.Invoke(this, restored);
         if (CurMp >= 0)
         {
             RemoveAllPenalties();
@@ -122,15 +157,16 @@ public class AllyUnit : DungeonUnit
         }
     }
 
-    public void RestoreMpPercent(float percent)
+    public override void RestoreMpPercent(float percent)
     {
-
+        RestoreMp(Mathf.RoundToInt(State.MaxMp.ResultValue * percent));
+        ContentsManager.Instance.Get<DungeonContents>().HudValueUpdated?.Invoke(this);
     }
 
     private void UseMp(int mpCost)
     {
         //TODO: Hud Update
-        CurMp = Mathf.Max(-100, CurMp - mpCost);
+        CurMp = MpPenaltyRule.Spend(CurMp, mpCost);
         if (CurMp < 0)
         {
             UpdateMpPenalty();
@@ -141,10 +177,10 @@ public class AllyUnit : DungeonUnit
     {
         float deficitMp = Mathf.Abs(CurMp);
 
-        ApplyMpPenalty(1, deficitMp >= 1);
-        ApplyMpPenalty(2, deficitMp >= 25);
-        ApplyMpPenalty(3, deficitMp >= 50);
-        ApplyMpPenalty(4, deficitMp >= 75);
+        for (int level = 1; level <= MpPenaltyRule.MAX_LEVEL; level++)
+        {
+            ApplyMpPenalty(level, MpPenaltyRule.IsActive(level, deficitMp));
+        }
     }
 
     private void ApplyMpPenalty(int penaltyLevel, bool condition)
@@ -204,14 +240,10 @@ public class AllyUnit : DungeonUnit
         m_MpPenalties.Clear();
     }
 
-    public override float GetResultSpeed()
+    public override void TakeDamage(float value, bool ignoreDFS = true, ISkillTarget attacker = null, bool isCritical = false)
     {
-        return State.Speed.ResultValue + UnityEngine.Random.Range(1, 9);
-    }
-
-    public override void TakeDamage(float value, bool ignoreDFS = true, ISkillTarget attacker = null)
-    {
+        ContentsManager.Instance.Get<DungeonContents>().DungeonProgress.TookDamage = true;
         GameEventReporter.Report(EGameEventType.TakeDamage, ID);
-        base.TakeDamage(value, ignoreDFS, attacker);
+        base.TakeDamage(value, ignoreDFS, attacker, isCritical);
     }
 }

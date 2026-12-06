@@ -152,7 +152,7 @@ public abstract class DungeonUnit : MonoBehaviour, ISkillTarget, ISkillVisual, I
             if (!entry.EffectType.TryGetStatType(out var statType))
                 continue;
 
-            State.AddStatValue(statType, entry.GetSignedValue(), instance);
+            State.AddStatValue(statType, entry.GetSignedValue(context.ScalingValue), instance);
         }
         IsStun = isStun;
         StunResistTier = stunResistTier;
@@ -236,13 +236,16 @@ public abstract class DungeonUnit : MonoBehaviour, ISkillTarget, ISkillVisual, I
         if (!tempDic.TryGetValue(TransformIndex, out var resolvedTargets))
             return;
 
+        float scalingValue = PassiveGroup != null && skill.GroupID == PassiveGroup.ID
+            ? GetSkillScalingValue(skill.GroupID)
+            : 1f;
         foreach (var effectID in skillData.EffectIDs)
         {
             var effect = BDatabase.GetEffect(effectID);
             if (effect == null)
                 continue;
             foreach (var target in resolvedTargets)
-                EffectExecutor.Execute(effect, new EffectContext(this, target, source: source));
+                EffectExecutor.Execute(effect, new EffectContext(this, target, scalingValue, source));
         }
     }
 
@@ -253,7 +256,12 @@ public abstract class DungeonUnit : MonoBehaviour, ISkillTarget, ISkillVisual, I
 
     public void SetUsingSkills()
     {
-        ContentsManager.Instance.Get<DungeonContents>().SetSkill(m_ActiveSkills);
+        ContentsManager.Instance.Get<DungeonContents>().SetSkill(this);
+    }
+
+    public virtual float GetSkillScalingValue(string skillID)
+    {
+        return 1f;
     }
 
     /// <summary>

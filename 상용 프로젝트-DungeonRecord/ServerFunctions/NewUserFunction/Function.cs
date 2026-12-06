@@ -22,6 +22,8 @@ namespace BackendFunction
             try
             {
                 Backend.Initialize(ref stream);
+                ReadBatcher.Clear();
+                WriteBatcher.Clear();
 
                 var uid = Backend.Content["uid"].ToString();
                 var nickName = Backend.Content["nickName"].ToString();
@@ -62,7 +64,7 @@ namespace BackendFunction
             }
             catch (Exception e)
             {
-                return ReturnObject.Error(8000, e.Message);
+                return ReturnObject.Error(8001, e.Message);
             }
         }
     }

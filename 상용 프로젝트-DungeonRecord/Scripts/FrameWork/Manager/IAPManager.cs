@@ -116,7 +116,7 @@ public class IAPManager : Singleton<IAPManager>
         Backend.Receipt.FromJson(order.Info.Receipt, out _, out string token);
         param.Add("productID", productID);
         param.Add("token", token);
-        param.Add("inventoryConfigTableID", BDatabase.TableIDDic["InventoryConfigTable"]);
+        param.Add("gameConfigTableID", BDatabase.TableIDDic["GameConfigTable"]);
         param.Add("shopTableID", BDatabase.TableIDDic["ShopTable"]);
 
         UIManager.Instance.SetLoadingUI(ELoadingType.Center, true);

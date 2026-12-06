@@ -15,8 +15,17 @@ public class TutorialOverlayUI : SingletonLoadAsset<TutorialOverlayUI>, GlobalEv
     [SerializeField] private Text m_CornerText;
     [SerializeField] private Text m_ExtraText;
 
+    private bool m_IsShown;
+    private Tween m_FadeTween;
+    private RectTransform m_CornerTextRect;
+    private Vector2 m_CornerTextRightPos;
+    private Vector2 m_ExtraTextRightPos;
+
     private void Awake()
     {
+        m_CornerTextRect = (RectTransform)m_CornerTextRoot.transform;
+        m_CornerTextRightPos = m_CornerTextRect.anchoredPosition;
+        m_ExtraTextRightPos = m_ExtraText.rectTransform.anchoredPosition;
         m_CanvasGroup.gameObject.SetActive(false);
         ContentsManager.Instance.Get<TutorialContents>().RegisterHandler(this);
     }
@@ -28,72 +37,99 @@ public class TutorialOverlayUI : SingletonLoadAsset<TutorialOverlayUI>, GlobalEv
 
     private void Show()
     {
-        m_CanvasGroup.gameObject.SetActive(true);
-        m_CanvasGroup.alpha = 0f;
-        Tween.Alpha(m_CanvasGroup, 1f, 0.2f);
+        m_IsShown = true;
+        m_FadeTween.Stop();
+        if (!m_CanvasGroup.gameObject.activeSelf)
+        {
+            m_CanvasGroup.gameObject.SetActive(true);
+            m_CanvasGroup.alpha = 0f;
+        }
+        m_FadeTween = Tween.Alpha(m_CanvasGroup, 1f, 0.2f);
     }
 
     private void RefreshStep(TutorialContentsParam param)
     {
+        bool wasHidden = !m_IsShown;
+        if (wasHidden)
+            Show();
+
         var step = param.Step;
-        RefreshHoleMesh(step, param.IsFirstStep);
-        RefreshClickAdvanceArea(step);
+        bool isClickAnywhere = step.Advance == ETutorialAdvanceType.ClickAnywhere;
+        bool isPages = step.Advance == ETutorialAdvanceType.Pages;
+
+        RefreshHoleMesh(step, isClickAnywhere || isPages, wasHidden);
+        m_ClickAdvanceRoot.SetActive(isClickAnywhere);
+        m_ExtraText.gameObject.SetActive(isClickAnywhere);
         RefreshCornerText(step);
-        RefreshExtraText(step);
-        RefreshCenterPage(step, param.PageIndex);
+        RefreshCornerSide(step);
+        RefreshCenterPage(step, isPages, param.PageIndex);
     }
 
-    private void RefreshHoleMesh(TutorialStep step, bool isFirstStep)
+    private void RefreshCornerSide(TutorialStep step)
     {
-        if (!step.UseHoleMesh)
+        SetCornerSide(false);
+
+        var anchor = step.HasHighlight ? TutorialAnchor.Find(step.HighlightAnchor) : null;
+        if (anchor == null)
+            return;
+
+        LayoutRebuilder.ForceRebuildLayoutImmediate(m_CornerTextRect);
+        Rect targetRect = m_HoleMesh.CalcLocalRect(anchor.Rect);
+        bool isOverlapped = IsOverlapped(m_CornerTextRect, targetRect)
+            || IsOverlapped(m_ExtraText.rectTransform, targetRect);
+        SetCornerSide(isOverlapped);
+    }
+
+    private bool IsOverlapped(RectTransform rect, Rect targetRect)
+    {
+        if (!rect.gameObject.activeSelf)
+            return false;
+
+        return m_HoleMesh.CalcLocalRect(rect).Overlaps(targetRect);
+    }
+
+    private void SetCornerSide(bool isLeft)
+    {
+        ApplySide(m_CornerTextRect, m_CornerTextRightPos, isLeft);
+        ApplySide(m_ExtraText.rectTransform, m_ExtraTextRightPos, isLeft);
+    }
+
+    private void ApplySide(RectTransform rect, Vector2 rightPos, bool isLeft)
+    {
+        float x = isLeft ? 0f : 1f;
+        rect.anchorMin = new Vector2(x, rect.anchorMin.y);
+        rect.anchorMax = new Vector2(x, rect.anchorMax.y);
+        rect.pivot = new Vector2(x, rect.pivot.y);
+        rect.anchoredPosition = isLeft ? new Vector2(-rightPos.x, rightPos.y) : rightPos;
+    }
+
+    private void RefreshHoleMesh(TutorialStep step, bool needsFullDim, bool snap)
+    {
+        var anchor = step.HasHighlight ? TutorialAnchor.Find(step.HighlightAnchor) : null;
+        if (anchor == null)
         {
             m_HoleMesh.ClearHole();
-            m_HoleMesh.gameObject.SetActive(false);
+            m_HoleMesh.gameObject.SetActive(needsFullDim);
             return;
         }
 
         m_HoleMesh.gameObject.SetActive(true);
-        var anchor = TutorialAnchor.FindRect(step.AnchorID);
-        if (anchor != null)
-        {
-            Canvas.ForceUpdateCanvases();
-
-            var corners = new Vector3[4];
-            anchor.GetWorldCorners(corners);
-            Vector2 worldCenter = (corners[0] + corners[2]) * 0.5f;
-            float worldRadius = Vector2.Distance(corners[0], corners[2]) * 0.5f;
-            m_HoleMesh.SetCircleHole(worldCenter, worldRadius, anchor, isFirstStep ? 0f : 0.25f);
-        }
-        else
-        {
-            m_HoleMesh.ClearHole();
-            m_HoleMesh.gameObject.SetActive(false);
-        }
-    }
-
-    private void RefreshClickAdvanceArea(TutorialStep step)
-    {
-        m_ClickAdvanceRoot.SetActive(step.UseAdvanceArea);
+        Canvas.ForceUpdateCanvases();
+        m_HoleMesh.SetRectHole(anchor.Rect, snap ? 0f : 0.25f);
     }
 
     private void RefreshCornerText(TutorialStep step)
     {
-        m_CornerTextRoot.SetActive(step.UseCornerText);
-        if (step.UseCornerText)
+        bool hasText = !string.IsNullOrEmpty(step.CornerText);
+        m_CornerTextRoot.SetActive(hasText);
+        if (hasText)
             m_CornerText.text = step.CornerText;
     }
 
-    private void RefreshExtraText(TutorialStep step)
+    private void RefreshCenterPage(TutorialStep step, bool isPages, int pageIndex)
     {
-        m_ExtraText.gameObject.SetActive(step.UseExtraText);
-        if (step.UseExtraText)
-            m_ExtraText.text = step.ExtraText;
-    }
-
-    private void RefreshCenterPage(TutorialStep step, int pageIndex)
-    {
-        m_PageRoot.SetActive(step.UseCenterPage);
-        if (step.UseCenterPage)
+        m_PageRoot.SetActive(isPages);
+        if (isPages)
             RefreshPage(step, pageIndex);
     }
 
@@ -116,7 +152,12 @@ public class TutorialOverlayUI : SingletonLoadAsset<TutorialOverlayUI>, GlobalEv
 
     private void Hide()
     {
-        Tween.Alpha(m_CanvasGroup, 0f, 0.2f).OnComplete(() =>
+        if (!m_IsShown)
+            return;
+
+        m_IsShown = false;
+        m_FadeTween.Stop();
+        m_FadeTween = Tween.Alpha(m_CanvasGroup, 0f, 0.2f).OnComplete(() =>
         {
             m_CanvasGroup.gameObject.SetActive(false);
             m_HoleMesh.ClearHole();
@@ -131,15 +172,27 @@ public class TutorialOverlayUI : SingletonLoadAsset<TutorialOverlayUI>, GlobalEv
     {
         switch (param.Type)
         {
-            case TutorialContentsParam.EType.Show:
-                Show();
-                break;
             case TutorialContentsParam.EType.RefreshStep:
                 RefreshStep(param);
                 break;
+            case TutorialContentsParam.EType.Wait:
             case TutorialContentsParam.EType.Hide:
                 Hide();
                 break;
         }
     }
+
+#if UNITY_EDITOR
+    [Space(20)]
+    [SerializeField] private ETutorialID m_TestTutorialID;
+
+    [Button("Force Trigger Tutorial")]
+    private void ForceTriggerTutorial()
+    {
+        if (!Application.isPlaying)
+            return;
+
+        ContentsManager.Instance.Get<TutorialContents>().ForceTrigger(m_TestTutorialID);
+    }
+#endif
 }

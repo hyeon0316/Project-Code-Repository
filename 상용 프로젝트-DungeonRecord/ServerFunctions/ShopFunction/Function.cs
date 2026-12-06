@@ -15,18 +15,20 @@ namespace BackendFunction
             try
             {
                 Backend.Initialize(ref stream);
+                ReadBatcher.Clear();
+                WriteBatcher.Clear();
 
                 var shopTableID = Backend.Content["shopTableID"].ToString();
-                var inventoryConfigTableID = Backend.Content["inventoryConfigTableID"].ToString();
+                var gameConfigTableID = Backend.Content["gameConfigTableID"].ToString();
 
                 var tableResult = ShopTable.Set(shopTableID);
                 if (!string.IsNullOrEmpty(tableResult))
                     return ReturnObject.Error(tableResult);
 
                 if (Backend.HasKey("token"))
-                    return RealPurchase.Run(inventoryConfigTableID);
+                    return RealPurchase.Run(gameConfigTableID);
 
-                return VirtualPurchase.Run(inventoryConfigTableID);
+                return VirtualPurchase.Run(gameConfigTableID);
             }
             catch (RewardException re)
             {
@@ -34,7 +36,7 @@ namespace BackendFunction
             }
             catch (Exception e)
             {
-                return ReturnObject.Error(8000, e.Message);
+                return ReturnObject.Error(8001, e.Message);
             }
         }
     }

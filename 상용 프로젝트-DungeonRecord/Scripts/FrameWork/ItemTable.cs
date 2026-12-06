@@ -9,14 +9,16 @@ public class ItemTable
 {
     public Dictionary<int, ItemData> ItemDataDic = new();
     public List<ItemData> CharacterExpItems { get; private set; } = new();
+    public List<ItemData> WeaponExpItems { get; private set; } = new();
+    public List<ItemData> WearableExpItems { get; private set; } = new();
     public Dictionary<int, WeaponItemEntry> WeaponItemDic = new();
     public Dictionary<string, WearableSetsEffectEntry> WearableSetsEffectDic = new();
     public Dictionary<EItemType, List<WearableTypeMainEntry>> WearableTypeMainDic = new();
     public Dictionary<EBonusStatType, WearableSubStatEntry> WearableSubStatDic = new();
-    public Dictionary<string, List<WeaponGrowthCurveEntry>> WeaponGrowthDic = new();
-    public Dictionary<string, Dictionary<int, int>> WeaponMaxLevelPerPhase = new();
-    public List<EquipExpEntry> WeaponExpEntries;
-    public List<EquipExpEntry> WearableExpEntries;
+    public Dictionary<string, Dictionary<int, List<WeaponGrowthCurveEntry>>> WeaponGrowthDic = new();
+    public Dictionary<ERarityType, Dictionary<int, int>> WeaponMaxLevelPerPhase = new();
+    public Dictionary<ERarityType, List<WeaponExpEntry>> WeaponExpDic = new();
+    public Dictionary<ERarityType, List<WearableExpEntry>> WearableExpDic = new();
 
     private List<ItemBaseEntry> m_ItemBaseList;
 
@@ -66,39 +68,75 @@ public class ItemTable
             var entryJson = jsonData[i];
             entry.CurveID = entryJson["CurveID"].ToString();
             entry.ModPhase = int.Parse(entryJson["ModPhase"].ToString());
-            entry.StartLevel = int.Parse(entryJson["StartLevel"].ToString());
-            entry.EndLevel = int.Parse(entryJson["EndLevel"].ToString());
-            entry.StartATK = int.Parse(entryJson["StartATK"].ToString());
-            entry.EndATK = int.Parse(entryJson["EndATK"].ToString());
+            entry.Level = int.Parse(entryJson["Level"].ToString());
+            entry.BaseATK = int.Parse(entryJson["BaseATK"].ToString());
+            entry.ATKScale = float.Parse(entryJson["ATKScale"].ToString());
             entry.ATKPercent = float.Parse(entryJson["ATKPercent"].ToString());
             entry.CRITRate = float.Parse(entryJson["CRITRate"].ToString());
             entry.DEFPercent = float.Parse(entryJson["DEFPercent"].ToString());
-            entry.EnergyRegen = float.Parse(entryJson["EnergyRegen"].ToString());
+            entry.MPRegen = float.Parse(entryJson["MPRegen"].ToString());
             entry.HPPercent = float.Parse(entryJson["HPPercent"].ToString());
             entry.MPPercent = float.Parse(entryJson["MPPercent"].ToString());
 
-            if (!WeaponGrowthDic.ContainsKey(entry.CurveID))
-                WeaponGrowthDic[entry.CurveID] = new List<WeaponGrowthCurveEntry>();
-            WeaponGrowthDic[entry.CurveID].Add(entry);
-
-            if (!WeaponMaxLevelPerPhase.TryGetValue(entry.CurveID, out var phaseDic))
+            if (!WeaponGrowthDic.TryGetValue(entry.CurveID, out var phaseDic))
             {
-                phaseDic = new Dictionary<int, int>();
-                WeaponMaxLevelPerPhase[entry.CurveID] = phaseDic;
+                phaseDic = new Dictionary<int, List<WeaponGrowthCurveEntry>>();
+                WeaponGrowthDic[entry.CurveID] = phaseDic;
             }
-            if (!phaseDic.TryGetValue(entry.ModPhase, out int cur) || entry.EndLevel > cur)
-                phaseDic[entry.ModPhase] = entry.EndLevel;
+            if (!phaseDic.TryGetValue(entry.ModPhase, out var list))
+            {
+                list = new List<WeaponGrowthCurveEntry>();
+                phaseDic[entry.ModPhase] = list;
+            }
+            list.Add(entry);
         }
     }
 
     public void SetWeaponExpEntry(string json)
     {
-        WeaponExpEntries = JsonConvert.DeserializeObject<List<EquipExpEntry>>(json);
+        var entries = JsonConvert.DeserializeObject<List<WeaponExpEntry>>(json);
+        WeaponExpDic.Clear();
+        WeaponMaxLevelPerPhase.Clear();
+        foreach (var entry in entries)
+        {
+            if (!WeaponExpDic.TryGetValue(entry.Rarity, out var list))
+            {
+                list = new List<WeaponExpEntry>();
+                WeaponExpDic[entry.Rarity] = list;
+            }
+            list.Add(entry);
+
+            if (!WeaponMaxLevelPerPhase.TryGetValue(entry.Rarity, out var phaseDic))
+            {
+                phaseDic = new Dictionary<int, int>();
+                WeaponMaxLevelPerPhase[entry.Rarity] = phaseDic;
+            }
+            if (!phaseDic.TryGetValue(entry.ModPhase, out int cur) || entry.Level > cur)
+                phaseDic[entry.ModPhase] = entry.Level;
+        }
+
+        //ExpTranslation이 레벨을 인덱스로 환산하므로 등급별 목록이 레벨 순이어야 한다.
+        foreach (var list in WeaponExpDic.Values)
+            list.Sort((a, b) => a.Level.CompareTo(b.Level));
     }
 
     public void SetWearableExpEntry(string json)
     {
-        WearableExpEntries = JsonConvert.DeserializeObject<List<EquipExpEntry>>(json);
+        var entries = JsonConvert.DeserializeObject<List<WearableExpEntry>>(json);
+        WearableExpDic.Clear();
+        foreach (var entry in entries)
+        {
+            if (!WearableExpDic.TryGetValue(entry.Rarity, out var list))
+            {
+                list = new List<WearableExpEntry>();
+                WearableExpDic[entry.Rarity] = list;
+            }
+            list.Add(entry);
+        }
+
+        //ExpTranslation이 레벨을 인덱스로 환산하므로 등급별 목록이 레벨 순이어야 한다.
+        foreach (var list in WearableExpDic.Values)
+            list.Sort((a, b) => a.Level.CompareTo(b.Level));
     }
 
 
@@ -204,12 +242,28 @@ public class ItemTable
         m_ItemBaseList.Clear();
         m_ItemBaseList = null;
 
+        //ExpAmount는 세 재료 타입 모두 값을 가지므로 타입으로 갈라야 목록이 섞이지 않는다.
         foreach (var itemData in ItemDataDic.Values)
         {
-            if (itemData.ExpAmount > 0)
+            if (itemData.ExpAmount <= 0)
+                continue;
+
+            if ((itemData.Base.Type & EItemType.CharacterExpMaterial) != 0)
                 CharacterExpItems.Add(itemData);
+            else if ((itemData.Base.Type & EItemType.WeaponExpMaterial) != 0)
+                WeaponExpItems.Add(itemData);
+            else if ((itemData.Base.Type & EItemType.WearableExpMaterial) != 0)
+                WearableExpItems.Add(itemData);
         }
-        CharacterExpItems.Sort((x, y) => x.Base.Rarity.CompareTo(y.Base.Rarity));
+
+        CharacterExpItems.Sort(CompareByRarity);
+        WeaponExpItems.Sort(CompareByRarity);
+        WearableExpItems.Sort(CompareByRarity);
+    }
+
+    private static int CompareByRarity(ItemData x, ItemData y)
+    {
+        return x.Base.Rarity.CompareTo(y.Base.Rarity);
     }
 
     /// <summary>
@@ -225,50 +279,103 @@ public class ItemTable
 
     public (int baseATK, float subStatValue) GetWeaponStat(string curveID, EBonusStatType subStatType, int level, int modPhase)
     {
-        if (WeaponGrowthDic.TryGetValue(curveID, out var curves))
-        {
-            var curve = curves.Find(c => c.ModPhase == modPhase && c.StartLevel <= level && c.EndLevel >= level);
-            if (curve != null)
-            {
-                float t = (level - curve.StartLevel) / (float)(curve.EndLevel - curve.StartLevel);
-                int baseATK = Mathf.RoundToInt(Mathf.Lerp(curve.StartATK, curve.EndATK, t));
-
-                float subStatValue = 0f;
-                switch (subStatType)
-                {
-                    case EBonusStatType.ATKPercent:
-                        subStatValue = curve.ATKPercent;
-                        break;
-                    case EBonusStatType.DEFPercent:
-                        subStatValue = curve.DEFPercent;
-                        break;
-                    case EBonusStatType.HPPercent:
-                        subStatValue = curve.HPPercent;
-                        break;
-                    case EBonusStatType.MPPercent:
-                        subStatValue = curve.MPPercent;
-                        break;
-                    case EBonusStatType.CRITRate:
-                        subStatValue = curve.CRITRate;
-                        break;
-                    case EBonusStatType.EnergyRegen:
-                        subStatValue = curve.EnergyRegen;
-                        break;
-                }
-                return (baseATK, subStatValue);
-            }
+        var curve = GetWeaponCurve(curveID, level, modPhase);
+        if (curve == null)
             return (0, 0);
+
+        int baseATK = Mathf.RoundToInt(curve.BaseATK * curve.ATKScale);
+
+        float subStatValue = 0f;
+        switch (subStatType)
+        {
+            case EBonusStatType.ATKPercent:
+                subStatValue = curve.ATKPercent;
+                break;
+            case EBonusStatType.DEFPercent:
+                subStatValue = curve.DEFPercent;
+                break;
+            case EBonusStatType.HPPercent:
+                subStatValue = curve.HPPercent;
+                break;
+            case EBonusStatType.MPPercent:
+                subStatValue = curve.MPPercent;
+                break;
+            case EBonusStatType.CRITRate:
+                subStatValue = curve.CRITRate;
+                break;
+            case EBonusStatType.MPRegen:
+                subStatValue = curve.MPRegen;
+                break;
         }
-        return (0, 0);
+
+        return (baseATK, subStatValue);
+    }
+
+    public float GetWearableMainStat(EItemType itemType, EBonusStatType mainStatType, ERarityType rarity, int level)
+    {
+        if (!WearableTypeMainDic.TryGetValue(itemType, out var mainTypes))
+        {
+            HDebug.LogError($"Failed to find wearable main stat type. itemType={itemType}");
+            return 0f;
+        }
+
+        var entry = mainTypes.Find(e => e.MainStat == mainStatType);
+        if (entry == null)
+        {
+            HDebug.LogError($"Failed to find wearable main stat. itemType={itemType} mainStat={mainStatType}");
+            return 0f;
+        }
+
+        int index = (int)rarity;
+        return entry.RarityStartValues[index] + entry.RarityGrowthValues[index] * level;
+    }
+
+    public float GetWearableSubStat(EBonusStatType subStatType, ERarityType rarity, int upgradeCount)
+    {
+        if (!WearableSubStatDic.TryGetValue(subStatType, out var entry))
+        {
+            HDebug.LogError($"Failed to find wearable sub stat. subStat={subStatType}");
+            return 0f;
+        }
+
+        return (upgradeCount + 1) * entry.RarityGrowthValues[(int)rarity];
+    }
+
+    private WeaponGrowthCurveEntry GetWeaponCurve(string curveID, int level, int modPhase)
+    {
+        if (!WeaponGrowthDic.TryGetValue(curveID, out var phaseDic))
+        {
+            HDebug.LogError($"Failed to find weapon growth curve. curveID={curveID}");
+            return null;
+        }
+
+        if (!phaseDic.TryGetValue(modPhase, out var list))
+        {
+            HDebug.LogError($"Failed to find weapon growth modPhase. curveID={curveID} modPhase={modPhase}");
+            return null;
+        }
+
+        var entry = list.Find(e => e.Level == level);
+        if (entry == null)
+        {
+            HDebug.LogError($"Out of range weapon growth. curveID={curveID} level={level} modPhase={modPhase}");
+            return list[^1];
+        }
+
+        return entry;
     }
 
     public void Clear()
     {
         ItemDataDic.Clear();
         CharacterExpItems.Clear();
+        WeaponExpItems.Clear();
+        WearableExpItems.Clear();
         WeaponItemDic.Clear();
         WeaponGrowthDic.Clear();
         WeaponMaxLevelPerPhase.Clear();
+        WeaponExpDic.Clear();
+        WearableExpDic.Clear();
         WearableSetsEffectDic.Clear();
         WearableTypeMainDic.Clear();
     }

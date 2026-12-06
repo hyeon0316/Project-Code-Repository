@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using UnityEngine;
 
 public static class EffectTypeExtension
 {
@@ -107,21 +108,32 @@ public static class EffectTypeExtension
         return Localize.Get(type.ToString());
     }
 
-    /// <summary>스탯 보정에 더할 값. 디버프는 테이블 값이 양수여도 부호를 뒤집는다.</summary>
-    public static float GetSignedValue(this EffectEntry effect)
+    public static float GetScaledValue(this EffectEntry effect, float scalingValue)
     {
-        return effect.EffectType.IsDebuff() ? -effect.Value : effect.Value;
+        float value = effect.Value * scalingValue;
+        if (effect.EffectType.TryGetStatType(out var statType) && statType == EBonusStatType.SpeedFlat)
+            return Mathf.Round(value);
+
+        return value;
     }
 
-    public static float GetDisplayValue(this EffectEntry effect)
+    /// <summary>스탯 보정에 더할 값. 디버프는 테이블 값이 양수여도 부호를 뒤집는다.</summary>
+    public static float GetSignedValue(this EffectEntry effect, float scalingValue = 1f)
     {
-        return effect.EffectType.IsPercentValue() ? effect.Value * 100f : effect.Value;
+        float value = effect.GetScaledValue(scalingValue);
+        return effect.EffectType.IsDebuff() ? -value : value;
+    }
+
+    public static float GetDisplayValue(this EffectEntry effect, float scalingValue = 1f)
+    {
+        float value = effect.GetScaledValue(scalingValue);
+        return effect.EffectType.IsPercentValue() ? Mathf.Round(value * 1000f) / 10f : value;
     }
 
     /// <summary>{0}=표시 값, {1}=Stack. Duration이 있으면 지속 턴 문구를 뒤에 붙인다.</summary>
-    public static string GetDescription(this EffectEntry effect)
+    public static string GetDescription(this EffectEntry effect, float scalingValue = 1f)
     {
-        string desc = string.Format(effect.DescFormat, effect.GetDisplayValue(), effect.Stack);
+        string desc = string.Format(effect.DescFormat, effect.GetDisplayValue(scalingValue), effect.Stack);
         if (effect.Duration > 0)
             desc += " " + string.Format(Localize.Get(TURN_DURATION_KEY), effect.Duration);
 

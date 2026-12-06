@@ -15,13 +15,13 @@ namespace BackendSharedLib
             return bro.IsSuccess() ? string.Empty : $"{bro.ErrorCode}: {bro.Message}";
         }
 
-        public static TransactionResult Grant(UserData userData, List<PendingGrant> grants, string inventoryConfigTableID)
+        public static TransactionResult Grant(UserData userData, List<PendingGrant> grants, string gameConfigTableID)
         {
             var items = grants.SelectMany(g => g.Items).ToList();
             foreach (var grant in grants)
                 userData.PendingGrants.Remove(grant);
 
-            var result = RewardService.GiveReward(items, RewardFullPolicy.Overflow, inventoryConfigTableID, userData, flush: false);
+            var result = RewardService.GiveReward(items, RewardFullPolicy.Overflow, gameConfigTableID, userData, flush: false);
 
             var userParam = new Param();
             userParam.Add("userData", userData);

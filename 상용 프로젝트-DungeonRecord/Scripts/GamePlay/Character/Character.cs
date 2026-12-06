@@ -14,7 +14,23 @@ public class Character
     public Stat StunResistRate = new PercentageStat();
     public Stat BleedResistRate = new PercentageStat();
     public Stat BlightResistRate = new PercentageStat();
-    public Stat EnergyRegen = new PercentageStat();
+    public Stat MpRegen = new PercentageStat();
+
+    public Character CloneStats()
+    {
+        var clone = new Character();
+        clone.MaxHp = MaxHp.Clone();
+        clone.MaxMp = MaxMp.Clone();
+        clone.Attack = Attack.Clone();
+        clone.Defense = Defense.Clone();
+        clone.Speed = Speed.Clone();
+        clone.CriticalRate = CriticalRate.Clone();
+        clone.StunResistRate = StunResistRate.Clone();
+        clone.BleedResistRate = BleedResistRate.Clone();
+        clone.BlightResistRate = BlightResistRate.Clone();
+        clone.MpRegen = MpRegen.Clone();
+        return clone;
+    }
 
     public void AddStatValue(EBonusStatType statType, float value, object source)
     {
@@ -46,8 +62,8 @@ public class Character
                 return Defense;
             case EBonusStatType.SpeedFlat:
                 return Speed;
-            case EBonusStatType.EnergyRegen:
-                return EnergyRegen;
+            case EBonusStatType.MPRegen:
+                return MpRegen;
             case EBonusStatType.CRITRate:
                 return CriticalRate;
             case EBonusStatType.StunResistRate:

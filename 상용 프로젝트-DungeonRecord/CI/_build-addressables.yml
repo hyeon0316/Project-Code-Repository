@@ -8,7 +8,7 @@ on:
         required: true
 
 env:
-  UNITY_EXE: 'C:\Program Files\Unity\Hub\Editor\2022.3.47f1\Editor\Unity.exe'
+  UNITY_EXE: 'C:\Program Files\Unity\Hub\Editor\2022.3.62f3\Editor\Unity.exe'
 
 jobs:
   build-addressables:

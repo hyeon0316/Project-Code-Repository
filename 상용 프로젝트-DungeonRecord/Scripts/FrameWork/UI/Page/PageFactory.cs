@@ -50,17 +50,18 @@ public class PageFactory
 
             await UniTask.Yield();
             await newPage.OnLoad();
-        }
 
-        if (PrevPage != null)
-        {
+            if (PrevPage != null)
+            {
+                await UniTask.Yield();
+                await PrevPage.OnPause();
+                PrevPage.gameObject.SetActive(isPrevActive);
+            }
+
             await UniTask.Yield();
-            await PrevPage.OnPause();
-            PrevPage.gameObject.SetActive(isPrevActive);
+            m_CanvasGroup.alpha = 1;
         }
 
-        await UniTask.Yield();
-        m_CanvasGroup.alpha = 1;
         await newPage.OnTransitionStart();
 
         await UniTask.Yield();

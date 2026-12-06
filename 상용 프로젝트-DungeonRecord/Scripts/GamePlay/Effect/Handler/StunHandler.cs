@@ -1,12 +1,12 @@
 public class StunHandler : IStatusEffectHandler
 {
-    public void Execute(EffectEntry effect, EffectContext context)
+    public void OnApply(EffectInstance instance)
     {
-        context.Target.ApplyStun(context, effect);
+        instance.Context.Target.ApplyStun();
     }
-    public void Clear(EffectEntry effect, EffectContext context)
+    public void OnRemove(EffectInstance instance)
     {
-        context.Target.RemoveStun();
-        context.Target.ApplyStunResistBuff();
+        instance.Context.Target.RemoveStun();
+        instance.Context.Target.ApplyStunResistBuff();
     }
 }

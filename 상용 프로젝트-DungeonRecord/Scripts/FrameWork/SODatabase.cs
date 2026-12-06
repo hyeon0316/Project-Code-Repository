@@ -13,6 +13,9 @@ public static class SODatabase
     public static Dictionary<ETutorialID, TutorialSO> TutorialDic;
     public static Dictionary<(EGameEventType, string), TutorialSO> TutorialTriggerDic;
     public static Dictionary<string, ActorSO> ActorDic;
+    public static Dictionary<EContentsType, UnlockContentData> UnlockContentDic;
+    public static List<EndContentSO> EndContentList;
+    public static List<TownSceneData> TownSceneList;
     private static bool m_IsInit;
 
     public static async UniTask InitAsync()
@@ -26,6 +29,9 @@ public static class SODatabase
         var cardHandle = Addressables.LoadAssetAsync<CardParentSO>("Card");
         var tutorialHandle = Addressables.LoadAssetAsync<TutorialParentSO>("Tutorial");
         var actorHandle = Addressables.LoadAssetAsync<ActorParentSO>("Actor");
+        var unlockHandle = Addressables.LoadAssetAsync<UnlockParentSO>("Unlock");
+        var endContentHandle = Addressables.LoadAssetAsync<EndContentParentSO>("EndContent");
+        var townSceneHandle = Addressables.LoadAssetAsync<TownSceneTableSO>("TownScene");
 
         try
         {
@@ -35,7 +41,10 @@ public static class SODatabase
                 dungeonHandle.ToUniTask(),
                 cardHandle.ToUniTask(),
                 tutorialHandle.ToUniTask(),
-                actorHandle.ToUniTask());
+                actorHandle.ToUniTask(),
+                unlockHandle.ToUniTask(),
+                endContentHandle.ToUniTask(),
+                townSceneHandle.ToUniTask());
 
             SetCharacterBaseInfo(characterHandle.Result);
             QuestList = questHandle.Result.QuestList;
@@ -43,15 +52,23 @@ public static class SODatabase
             CardManager.Init(cardHandle.Result.CardList);
             SetTutorial(tutorialHandle.Result);
             SetActor(actorHandle.Result);
+            SetUnlock(unlockHandle.Result);
+            EndContentList = endContentHandle.Result.List;
+            TownSceneList = townSceneHandle.Result.List;
         }
-        finally
+        catch
         {
+            // 성공 시에는 핸들을 유지한다. 해제하면 번들이 언로드되어 Dic/List에 담긴 SO가 파괴된다.
             Addressables.Release(characterHandle);
             Addressables.Release(questHandle);
             Addressables.Release(dungeonHandle);
             Addressables.Release(cardHandle);
             Addressables.Release(tutorialHandle);
             Addressables.Release(actorHandle);
+            Addressables.Release(unlockHandle);
+            Addressables.Release(endContentHandle);
+            Addressables.Release(townSceneHandle);
+            throw;
         }
 
         m_IsInit = true;
@@ -96,6 +113,15 @@ public static class SODatabase
         }
     }
 
+    private static void SetUnlock(UnlockParentSO asset)
+    {
+        UnlockContentDic = new();
+        foreach (var c in asset.Contents)
+        {
+            UnlockContentDic[c.Type] = c;
+        }
+    }
+
     public static CharacterBaseInfoSO GetCharacterBaseInfo(ECharacterType type)
     {
         if (CharacterBaseInfoDic.TryGetValue(type, out var info))
@@ -136,5 +162,22 @@ public static class SODatabase
 
         HDebug.LogError($"Failed to find actor SO. {id}");
         return null;
+    }
+
+    public static EndContentSO FindEndContent(string contentID)
+    {
+        foreach (var content in EndContentList)
+        {
+            if (content.ContentID == contentID)
+                return content;
+        }
+        return null;
+    }
+
+    /// <summary>등록되지 않은 콘텐츠는 해금 대상이 아니므로 null이 정상이다.</summary>
+    public static UnlockContentData FindUnlockContent(EContentsType type)
+    {
+        UnlockContentDic.TryGetValue(type, out var data);
+        return data;
     }
 }

@@ -8,14 +8,14 @@ public class Ally : Character
     private List<EquippableItem> m_EquipItems = new(5);
     private Dictionary<string, int> m_SkillLevelDic;
 
-    public int LevelModPhase { get; private set; }
+    public int LevelModPhase => XPTranslation.CurModPhase;
     public int DupeModPhase { get; private set; }
     public int DupeTokenOwned { get; private set; }
-    public bool CanAscend => XPTranslation.NeedsAscension(LevelModPhase)
+    public bool CanAscend => XPTranslation.NeedsAscension
         && LevelModPhase < UserManager.Instance.WorldModPhase;
 
     private Dictionary<string, int> m_DupeSkillBonusDic = new();
-    private List<PassiveSkillSO> m_DupePassives = new();
+    private List<DupePassiveSO> m_DupePassives = new();
     private HashSet<WearableSetsEffectEntry> m_ActiveSets = new();
 
     public Ally(ECharacterType type)
@@ -25,6 +25,7 @@ public class Ally : Character
         CharType = type;
         var baseInfo = SODatabase.GetCharacterBaseInfo(type);
         Init(XPTranslation.CurLevel, baseInfo.StatGrowthID, LevelModPhase);
+        ApplyBaseAlwaysPassives();
         ApplyAllDupeEffects();
     }
 
@@ -41,14 +42,19 @@ public class Ally : Character
     }
 
     public Ally(CharacterRecord record,
-        Dictionary<long, CharacterEquipRecord> equipRecords)
+        Dictionary<long, ECharacterType> equipOwners)
     {
         XPTranslation = new();
+        CharType = record.Type;
 
         var inventoryContents = ContentsManager.Instance.Get<InventoryContents>();
-        foreach (var pair in equipRecords)
+        foreach (var pair in equipOwners)
         {
-            var item = inventoryContents.FindEquippableItem(pair.Value.ItemType, pair.Key);
+            //dict는 전 캐릭터 공용이라 내 것만 골라야 한다.
+            if (pair.Value != CharType)
+                continue;
+
+            var item = inventoryContents.FindEquippableItem(pair.Key);
             if (item == null)
                 throw new System.Exception($"[Suspect] Item not found in inventory. {pair.Key} {pair.Value}");
 
@@ -56,14 +62,15 @@ public class Ally : Character
             m_EquipItems.Add(item);
         }
 
-        LevelModPhase = record.LevelModPhase;
         DupeModPhase = record.DupeTokenUsed;
         DupeTokenOwned = record.DupeTokenOwned;
         m_SkillLevelDic = record.SkillLevelDic;
-        CharType = record.Type;
+        //AddExp가 페이즈 상한을 보므로 단계를 먼저 넣어야 한다. 순서가 바뀌면 레벨이 0단계 상한으로 깎인다.
+        XPTranslation.SetModPhase(record.LevelModPhase);
         XPTranslation.AddExp(record.TotalExp);
         var baseInfo = SODatabase.GetCharacterBaseInfo(record.Type);
         Init(XPTranslation.CurLevel, baseInfo.StatGrowthID, LevelModPhase);
+        ApplyBaseAlwaysPassives();
         ApplyAllDupeEffects();
         RefreshSetsEffects();
     }
@@ -79,7 +86,7 @@ public class Ally : Character
 
     public void Ascend()
     {
-        LevelModPhase++;
+        XPTranslation.SetModPhase(LevelModPhase + 1);
         var baseInfo = SODatabase.GetCharacterBaseInfo(CharType);
         Init(XPTranslation.CurLevel, baseInfo.StatGrowthID, LevelModPhase);
     }
@@ -94,7 +101,7 @@ public class Ally : Character
         DupeModPhase++;
     }
 
-    public IReadOnlyList<PassiveSkillSO> GetDupePassives()
+    public IReadOnlyList<DupePassiveSO> GetDupePassives()
     {
         return m_DupePassives;
     }
@@ -115,7 +122,45 @@ public class Ally : Character
         else if (effect is DupeSkillLevelSO skill)
             m_DupeSkillBonusDic[skill.SkillID] = skill.BonusLevel;
         else if (effect is DupePassiveSO passive)
-            m_DupePassives.Add(passive.Passive);
+        {
+            m_DupePassives.Add(passive);
+            ApplyAlwaysPassive(passive.Passive);
+        }
+    }
+
+    private void ApplyBaseAlwaysPassives()
+    {
+        var group = SODatabase.GetCharacterBaseInfo(CharType).PassiveSkillGroup;
+        if (group == null || group.Skills == null)
+            return;
+
+        float scalingValue = BDatabase.GetSkillScalingValue(group.ID, GetSkillLevel(group.ID));
+        foreach (var passive in group.Skills)
+            ApplyAlwaysPassive(passive, scalingValue);
+    }
+
+    private void RemoveBaseAlwaysPassives()
+    {
+        var group = SODatabase.GetCharacterBaseInfo(CharType).PassiveSkillGroup;
+        if (group == null || group.Skills == null)
+            return;
+
+        foreach (var passive in group.Skills)
+        {
+            if (passive == null || passive.TriggerType != EffectTriggerType.None)
+                continue;
+
+            EquipEffectApplier.Remove(this, passive.EffectIDs, passive);
+        }
+    }
+
+    /// <summary>상시(None) 패시브의 스탯 효과는 캐릭터 스탯에 영구 적용된다. 던전 State는 이를 복제해 쓴다.</summary>
+    private void ApplyAlwaysPassive(PassiveSkillSO passive, float scalingValue = 1f)
+    {
+        if (passive == null || passive.TriggerType != EffectTriggerType.None)
+            return;
+
+        EquipEffectApplier.Apply(this, passive.EffectIDs, passive, scalingValue);
     }
 
     public void EquipItem(EquippableItem item, ECharacterType type)
@@ -127,7 +172,7 @@ public class Ally : Character
 
         item.Equip(this);
         m_EquipItems.Add(item);
-        contents.AddEquipItemOnwer(item.InstanceID, type, item.Info.Base.Type);
+        contents.AddEquipItemOnwer(item.InstanceID, type);
         RefreshSetsEffects();
     }
 
@@ -138,6 +183,16 @@ public class Ally : Character
         m_EquipItems.Remove(item);
         contents.RemoveEquipItemOnwer(item.InstanceID);
         RefreshSetsEffects();
+    }
+
+    /// <summary>
+    /// 강화로 바뀐 장비 수치를 다시 적용한다. UnEquip은 값이 아닌 출처로 modifier를 지우므로
+    /// 아이템을 먼저 갱신한 뒤 호출해도 된다. UnEquipItem과 달리 착용자 기록은 건드리지 않는다.
+    /// </summary>
+    public void ReapplyEquipItem(EquippableItem item)
+    {
+        item.UnEquip(this);
+        item.Equip(this);
     }
 
     private void RefreshSetsEffects()
@@ -183,7 +238,7 @@ public class Ally : Character
 
     /// <summary>
     /// 장비(무기/방어구)와 발동 중인 세트 효과가 해당 스탯에 더해준 수치.
-    /// 돌파 등 장비 외 보정은 제외된다.
+    /// 장비를 제외한 나머지 보정은 제외된다.
     /// </summary>
     public float GetEquipContribution(EBonusStatType statType)
     {
@@ -199,6 +254,13 @@ public class Ally : Character
     {
         int curLevel = GetBaseSkillLevel(skillID);
         SetSkillLevel(skillID, curLevel + 1);
+
+        var group = SODatabase.GetCharacterBaseInfo(CharType).PassiveSkillGroup;
+        if (group != null && group.ID == skillID)
+        {
+            RemoveBaseAlwaysPassives();
+            ApplyBaseAlwaysPassives();
+        }
     }
 
     public void SetSkillLevel(string skillID, int level)
@@ -231,6 +293,11 @@ public class Ally : Character
     public void AddDupeTokenOnwed()
     {
         DupeTokenOwned++;
+    }
+
+    public void SetDupeTokenOwned(int count)
+    {
+        DupeTokenOwned = count;
     }
 
     public CharacterRecord ToRecord()

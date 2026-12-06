@@ -13,9 +13,17 @@ namespace BackendSharedLib
             pendingReads.Add(tableName);
         }
 
+        public static void Clear()
+        {
+            pendingReads.Clear();
+        }
+
         public static JsonData Flush()
         {
             var result = new JsonData();
+
+            if (pendingReads.Count == 0)
+                return result;
 
             var readTransactions = new List<TransactionValue>();
             foreach (var tableName in pendingReads)

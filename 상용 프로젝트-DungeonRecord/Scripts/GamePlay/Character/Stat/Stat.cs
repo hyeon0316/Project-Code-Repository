@@ -30,20 +30,24 @@ public abstract class Stat
     protected float m_ResultValue;
     protected bool m_IsDirty = true;
     protected List<StatModifier> m_StatModifiers = new();
-    protected Predicate<StatModifier> m_Predicate;
-    protected object m_SourceToRemove;
 
     protected abstract float CaculateValue();
+
+    /// <summary>
+    /// 표시용 반올림을 적용하지 않은 값. 기여분을 역산하는 데 쓴다.
+    /// </summary>
+    protected abstract float CaculateValueRaw();
 
     /// <summary>
     /// 특정 modifier들을 뺀 상태의 값. 기여분을 역산하는 데 쓴다.
     /// </summary>
     protected abstract float CaculateValueWithout(Predicate<StatModifier> exclude);
 
-    public Stat()
+    public Stat Clone()
     {
-        m_StatModifiers = new List<StatModifier>();
-        m_Predicate = CompareSourceToRemove;
+        var clone = (Stat)MemberwiseClone();
+        clone.m_StatModifiers = new List<StatModifier>(m_StatModifiers);
+        return clone;
     }
 
     public void SetBaseValue(float value)
@@ -71,10 +75,7 @@ public abstract class Stat
 
     public bool RemoveAllModifiersFromSource(object source)
     {
-        m_SourceToRemove = source;
-        int removeCnt = m_StatModifiers.RemoveAll(m_Predicate);
-        m_SourceToRemove = null;
-
+        int removeCnt = m_StatModifiers.RemoveAll(m => m.Source == source);
         if (removeCnt > 0)
         {
             m_IsDirty = true;
@@ -83,18 +84,13 @@ public abstract class Stat
         return false;
     }
 
-    private bool CompareSourceToRemove(StatModifier m)
-    {
-        return m.Source == m_SourceToRemove;
-    }
-
     /// <summary>
     /// match에 해당하는 modifier들이 실제로 올린 수치.
     /// Percent는 base에 곱해지므로 단순 합산이 아니라 뺀 값과의 차이로 구한다.
     /// </summary>
     public float GetContribution(Predicate<StatModifier> match)
     {
-        return ResultValue - CaculateValueWithout(match);
+        return CaculateValueRaw() - CaculateValueWithout(match);
     }
 
     public override string ToString()

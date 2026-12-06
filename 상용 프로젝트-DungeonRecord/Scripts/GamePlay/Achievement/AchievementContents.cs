@@ -38,7 +38,6 @@ public class AchievementContents : IManagableContents, GlobalEvent<AchievementCo
     {
         MissionProgressHelper.OnProgressChanged -= OnProgressChanged;
         MissionProgressHelper.OnMissionCompleted -= OnMissionCompleted;
-        MissionProgressHelper.UnregisterStore(EMissionCategory.Achievement);
         ApplicationEventsManager.Instance.OnExit -= SaveProgressData;
         ApplicationEventsManager.Instance.OnPause -= SaveProgressData;
         SaveManager.Instance.OnSaveTime -= SaveProgressData;
@@ -80,6 +79,17 @@ public class AchievementContents : IManagableContents, GlobalEvent<AchievementCo
             m_ProgressRecord = JsonConvert.DeserializeObject<AchievementProgressRecord>(jsonData.ToString());
         else
             m_ProgressRecord = new AchievementProgressRecord();
+
+        foreach (var pair in new List<KeyValuePair<string, MissionProgress>>(m_ProgressRecord.ProgressDic))
+        {
+            if (!pair.Value.IsClaimed)
+                continue;
+
+            if (m_ClaimedSet.Contains(pair.Key))
+                m_ProgressRecord.ProgressDic.Remove(pair.Key);
+            else
+                pair.Value.IsClaimed = false;
+        }
     }
 
     private void SaveProgressData()
@@ -114,24 +124,13 @@ public class AchievementContents : IManagableContents, GlobalEvent<AchievementCo
         if (!IsClaimable(entry.MissionID))
             return;
 
-        var snapshot = new MissionProgress
-        {
-            State = m_ProgressRecord.ProgressDic[entry.MissionID].State,
-            IsClaimed = false
-        };
-
         var grantDic = new Dictionary<int, int> { { (int)ECostType.GEM, entry.RewardValue } };
         ContentsManager.Instance.Get<InventoryContents>().AddStackableItem(grantDic);
 
-        MissionProgressHelper.RemoveTracker(entry.MissionID);
-        m_ProgressRecord.ProgressDic.Remove(entry.MissionID);
-        m_ClaimedSet.Add(entry.MissionID);
+        MarkClaimedLocal(entry.MissionID);
         m_IsProgressDataChanged = true;
 
-        ClaimReward(new List<string> { entry.MissionID },
-            new Dictionary<string, MissionProgress> { { entry.MissionID, snapshot } },
-            grantDic
-        ).Forget();
+        ClaimReward(new List<string> { entry.MissionID }, grantDic).Forget();
 
         Send(new AchievementContentsParam(AchievementContentsParam.EType.RewardClaimed));
     }
@@ -148,62 +147,64 @@ public class AchievementContents : IManagableContents, GlobalEvent<AchievementCo
         if (toClaim.Count == 0)
             return;
 
-        var snapshots = new Dictionary<string, MissionProgress>();
         var totalGrantDic = new Dictionary<int, int> { { (int)ECostType.GEM, 0 } };
 
         foreach (var missionID in toClaim)
         {
-            var progress = m_ProgressRecord.ProgressDic[missionID];
-            snapshots[missionID] = new MissionProgress { State = progress.State, IsClaimed = progress.IsClaimed };
-
             if (BDatabase.MissionDic.TryGetValue(missionID, out var entry))
                 totalGrantDic[(int)ECostType.GEM] += entry.RewardValue;
 
-            MissionProgressHelper.RemoveTracker(missionID);
-            m_ProgressRecord.ProgressDic.Remove(missionID);
-            m_ClaimedSet.Add(missionID);
+            MarkClaimedLocal(missionID);
         }
 
         ContentsManager.Instance.Get<InventoryContents>().AddStackableItem(totalGrantDic);
         m_IsProgressDataChanged = true;
 
-        ClaimReward(toClaim, snapshots, totalGrantDic).Forget();
+        ClaimReward(toClaim, totalGrantDic).Forget();
         Send(new AchievementContentsParam(AchievementContentsParam.EType.RewardClaimed));
     }
 
-    private async UniTask ClaimReward(List<string> missionIDs, Dictionary<string, MissionProgress> snapshots, Dictionary<int, int> grantDic)
+    private void MarkClaimedLocal(string missionID)
+    {
+        MissionProgressHelper.RemoveTracker(missionID);
+        m_ProgressRecord.ProgressDic[missionID].IsClaimed = true;
+        m_ClaimedSet.Add(missionID);
+    }
+
+    private async UniTask ClaimReward(List<string> missionIDs, Dictionary<int, int> grantDic)
     {
         var param = new Param();
         param.Add("missionIDsJson", JsonConvert.SerializeObject(missionIDs));
-        param.Add("missionTableID", BDatabase.TableIDDic["MissionTableID"]);
-        param.Add("inventoryConfigTableID", BDatabase.TableIDDic["InventoryConfigTableID"]);
+        param.Add("missionTableID", BDatabase.TableIDDic["MissionTable"]);
+        param.Add("gameConfigTableID", BDatabase.TableIDDic["GameConfigTable"]);
 
-        GamePopupTemplate.ShowRewardPopup(new InventoryChangeResult { StackableDic = grantDic });
+        GamePopupTemplate.ShowRewardPopup(new TransactionResult { StackableDic = grantDic });
 
-        BackendReturnObject bro = null;
-        SendQueue.Enqueue(Backend.BFunc.InvokeFunction, "Achievement", param, callback =>
-        {
-            bro = callback;
-        });
-        await UniTask.WaitUntil(() => bro != null);
-
+        var bro = await BFuncInvoker.InvokeAsync("Achievement", param, BFuncInvoker.RETRY_MAX);
         var result = BFuncResponseHandler.Parse(bro, "Achievement/ClaimReward");
-        if (result == null)
+        if (result != null)
         {
-            var inventory = ContentsManager.Instance.Get<InventoryContents>();
-            inventory.RemoveStackableItem(grantDic);
-
             foreach (var missionID in missionIDs)
-            {
-                m_ClaimedSet.Remove(missionID);
-                if (snapshots.TryGetValue(missionID, out var snapshot))
-                    MissionProgressHelper.RestoreTracker(missionID, snapshot);
-            }
-
+                m_ProgressRecord.ProgressDic.Remove(missionID);
             m_IsProgressDataChanged = true;
-            Send(new AchievementContentsParam(AchievementContentsParam.EType.RewardClaimed));
             return;
         }
+
+        var inventory = ContentsManager.Instance.Get<InventoryContents>();
+        inventory.RemoveStackableItem(grantDic);
+
+        foreach (var missionID in missionIDs)
+        {
+            m_ClaimedSet.Remove(missionID);
+            if (m_ProgressRecord.ProgressDic.TryGetValue(missionID, out var progress))
+            {
+                progress.IsClaimed = false;
+                MissionProgressHelper.RestoreTracker(missionID, progress);
+            }
+        }
+
+        m_IsProgressDataChanged = true;
+        Send(new AchievementContentsParam(AchievementContentsParam.EType.RewardClaimed));
     }
 
     private bool IsClaimable(string missionID)

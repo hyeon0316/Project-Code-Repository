@@ -28,15 +28,27 @@ public class BubbleDialogueBehaviour : PlayableBehaviour
         var targetRenderer = playerData as Renderer;
 
         m_IsPlayed = true;
-        m_Director.Pause();
+        m_Director.playableGraph.GetRootPlayable(0).SetSpeed(0);
 
         Vector3 worldPos = targetRenderer != null
             ? CharacterPositionUtil.GetOverHeadPos(targetRenderer)
             : Vector3.zero;
 
-        DialogueManager.Instance.PlayBubbleLine(LocalizeKey, TypingSpeed, worldPos, Direction, () =>
+        DialogueManager.Instance.PlayBubbleLine(LocalizeKey, TypingSpeed, FindSceneCamera(), worldPos, Direction, () =>
         {
-            m_Director.Play();
+            m_Director.playableGraph.GetRootPlayable(0).SetSpeed(1);
         });
+    }
+
+    private Camera FindSceneCamera()
+    {
+        foreach (var root in m_Director.gameObject.scene.GetRootGameObjects())
+        {
+            var camera = root.GetComponentInChildren<Camera>();
+            if (camera != null)
+                return camera;
+        }
+
+        return Camera.main;
     }
 }

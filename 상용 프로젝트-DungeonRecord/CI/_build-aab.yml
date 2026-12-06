@@ -9,12 +9,12 @@ on:
       version_bump:
         type: string
         required: true
-      vcode_bump:
+      enable_log:
         type: boolean
-        required: true
+        default: false
 
 env:
-  UNITY_EXE: 'C:\Program Files\Unity\Hub\Editor\2022.3.47f1\Editor\Unity.exe'
+  UNITY_EXE: 'C:\Program Files\Unity\Hub\Editor\2022.3.62f3\Editor\Unity.exe'
 
 jobs:
   build-aab:
@@ -24,8 +24,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4.2.2
         with:
-          lfs: false
+          lfs: true
           clean: false
+
+      # clean:false keeps previously checked-out LFS pointer files; lfs:true only fetches objects
+      - name: LFS checkout
+        run: git lfs checkout
 
       - name: Restore keystore
         shell: powershell
@@ -78,6 +82,7 @@ jobs:
             "-logFile", $log,
             "-outputPath", "Build/Android/",
             "-bumpType", "${{ inputs.version_bump }}",
+            "-enableLog", "${{ inputs.enable_log }}",
             "-keystorePath", "keys/user.keystore",
             "-keystorePass", "${{ secrets.ANDROID_KEYSTORE_PASS }}",
             "-keyAlias", "${{ secrets.ANDROID_KEY_ALIAS }}",
@@ -111,13 +116,13 @@ jobs:
         shell: powershell
         run: |
           $content = Get-Content "ProjectSettings/ProjectSettings.asset" -Raw
-          $version = ($content | Select-String 'bundleVersion: (\S+)').Matches[0].Groups[1].Value
+          $version = ($content | Select-String -CaseSensitive 'bundleVersion: (\S+)').Matches[0].Groups[1].Value
           $vcode = ($content | Select-String 'AndroidBundleVersionCode: (\d+)').Matches[0].Groups[1].Value
           echo "version=$version" >> $env:GITHUB_OUTPUT
           echo "vcode=$vcode" >> $env:GITHUB_OUTPUT
 
       - name: Commit version bump to main
-        if: ${{ !inputs.dry_run && inputs.version_bump != 'none' }}
+        if: ${{ !inputs.dry_run }}
         shell: powershell
         run: |
           git config user.name "github-actions[bot]"

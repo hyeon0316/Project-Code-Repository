@@ -16,7 +16,7 @@ public class DialogueOptionParent : MonoBehaviour
     {
         m_Pool.Set(dialogueOptionData.Count, (item, i) =>
         {
-            item.Set(dialogueOptionData[i].Callback, dialogueOptionData[i].Sentence);
+            item.Set(dialogueOptionData[i].Callback, dialogueOptionData[i].Sentence, dialogueOptionData[i].Type);
         });
     }
 }

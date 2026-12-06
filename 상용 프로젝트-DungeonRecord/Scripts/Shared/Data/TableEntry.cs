@@ -192,7 +192,7 @@ public class WeaponExpEntry
 }
 
 [System.Serializable]
-public class InventoryConfigEntry
+public class GameConfigEntry
 {
     public string ConfigID;
     public int Value;

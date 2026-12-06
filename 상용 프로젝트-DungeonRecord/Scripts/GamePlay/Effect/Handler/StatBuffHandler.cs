@@ -7,7 +7,7 @@ public class StatBuffHandler : IStatusEffectHandler
         if (!effect.EffectType.TryGetStatType(out var statType))
             return;
 
-        instance.Context.Target?.AddStatValue(statType, effect.GetSignedValue(), instance);
+        instance.Context.Target?.AddStatValue(statType, effect.GetSignedValue(instance.Context.ScalingValue), instance);
     }
 
     public void OnRemove(EffectInstance instance)

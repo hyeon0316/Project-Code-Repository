@@ -84,6 +84,10 @@ public class DialogueManager : SingletonLoadAsset<DialogueManager>
         m_CurrentActor = targetActor;
         SetGraph(targetActor.GetDialogue());
         await UniTask.Delay(TimeSpan.FromSeconds(DELAY_SHOW_PANEL));
+        if (!m_IsStart)
+        {
+            return;
+        }
         ShowPanel();
         SetSkipHandler(QuitDialogue);
         m_SkipButton.gameObject.SetActive(m_Graph.AllowSkip);
@@ -149,12 +153,26 @@ public class DialogueManager : SingletonLoadAsset<DialogueManager>
         m_SkipButton.gameObject.SetActive(false);
     }
 
+    public void Clear()
+    {
+        m_DynamicOptions.Clear();
+        m_OnFinished = null;
+        m_IsStart = false;
+        m_CurrentActor = null;
+        m_DialogueUI.gameObject.SetActive(false);
+        m_NarrativeUI.gameObject.SetActive(false);
+        m_LetterBox.SetVisible(false);
+        SetSkipHandler(null);
+        m_SkipButton.gameObject.SetActive(false);
+    }
+
     #region TimeLine
-    public void PlayBubbleLine(string localizeKey, float typingSpeed, Vector3 worldPos, BubblePanel.EDirectionType direction, Action onComplete)
+    public void PlayBubbleLine(string localizeKey, float typingSpeed, Camera camera, Vector3 worldPos, BubblePanel.EDirectionType direction, Action onComplete)
     {
         m_DialogueUI.gameObject.SetActive(true);
         m_DialogueUI.SetDirection(direction);
-        var screenPos = Camera.main.WorldToScreenPoint(worldPos);
+        m_DialogueUI.SetSubText("");
+        var screenPos = camera.WorldToScreenPoint(worldPos);
         m_DialogueUI.SetPos(screenPos);
 
         PlayLine(m_DialogueUI, localizeKey, typingSpeed, () =>

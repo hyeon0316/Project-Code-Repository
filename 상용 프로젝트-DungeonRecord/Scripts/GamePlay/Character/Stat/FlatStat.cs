@@ -19,6 +19,11 @@ public class FlatStat : Stat
 
     protected override float CaculateValue()
     {
+        return Mathf.RoundToInt(Caculate(null));
+    }
+
+    protected override float CaculateValueRaw()
+    {
         return Caculate(null);
     }
 
@@ -30,7 +35,7 @@ public class FlatStat : Stat
     private float Caculate(Predicate<StatModifier> exclude)
     {
         float resultValue = m_BaseValue;
-        float PercentAddSum = 0;
+        float percentAddSum = 0;
 
         for (int i = 0; i < m_StatModifiers.Count; i++)
         {
@@ -38,38 +43,32 @@ public class FlatStat : Stat
             if (exclude != null && exclude(mod))
                 continue;
 
+            //연속된 Percent는 합산해 두었다가 구간이 끝날 때 한 번에 곱한다.
+            if (mod.Type == EStatValueType.Percent)
+            {
+                percentAddSum += mod.Value;
+                continue;
+            }
+
+            if (percentAddSum != 0)
+            {
+                resultValue *= (1 + percentAddSum);
+                percentAddSum = 0;
+            }
+
             if (mod.Type == EStatValueType.Flat || mod.Type == EStatValueType.FixedFlat)
             {
                 resultValue += mod.Value;
-            }
-            else if (mod.Type == EStatValueType.Percent)
-            {
-                PercentAddSum += mod.Value;
-                //제외된 modifier를 건너뛰어도 Percent 구간이 끊기는 지점을 놓치지 않도록 다음 유효 항목을 본다.
-                if (!HasNextPercent(i, exclude))
-                {
-                    resultValue *= (1 + PercentAddSum);
-                    PercentAddSum = 0;
-                }
             }
             else if (mod.Type == EStatValueType.FixedPercent)
             {
                 resultValue *= mod.Value;
             }
         }
-        return Mathf.RoundToInt(resultValue);
-    }
 
-    private bool HasNextPercent(int index, Predicate<StatModifier> exclude)
-    {
-        for (int i = index + 1; i < m_StatModifiers.Count; i++)
-        {
-            var mod = m_StatModifiers[i];
-            if (exclude != null && exclude(mod))
-                continue;
+        if (percentAddSum != 0)
+            resultValue *= (1 + percentAddSum);
 
-            return mod.Type == EStatValueType.Percent;
-        }
-        return false;
+        return resultValue;
     }
 }

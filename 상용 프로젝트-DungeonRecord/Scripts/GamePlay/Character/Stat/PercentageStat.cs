@@ -10,6 +10,11 @@ public class PercentageStat : Stat
         return Caculate(null);
     }
 
+    protected override float CaculateValueRaw()
+    {
+        return Caculate(null);
+    }
+
     protected override float CaculateValueWithout(Predicate<StatModifier> exclude)
     {
         return Caculate(exclude);

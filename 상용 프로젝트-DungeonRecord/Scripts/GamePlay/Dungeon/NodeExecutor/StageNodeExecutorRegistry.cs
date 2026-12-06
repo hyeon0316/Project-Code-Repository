@@ -12,6 +12,7 @@ public static class StageNodeExecutorRegistry
         { typeof(SelectCardStageNode), new SelectCardStageNodeExecutor() },
         { typeof(StoryStageNode),      new StoryStageNodeExecutor()      },
         { typeof(StartStageNode),      new StartStageNodeExecutor()      },
+        { typeof(RestSiteStageNode),   new RestSiteStageNodeExecutor()   },
     };
 
     public static void Execute(StageNode node)

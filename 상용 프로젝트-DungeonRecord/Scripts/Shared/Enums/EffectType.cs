@@ -7,6 +7,8 @@ public enum EffectType
     Damage,
     Hp_Recovery_Flat,
     Hp_Recovery_Percent,
+    Mp_Recovery_Percent,
+    Hp_Loss_Percent,
 
     //Status
     Stun,

@@ -31,6 +31,12 @@ public static class BFuncResponseHandler
             return null;
         }
 
+        if (!innerJsonData.ContainsKey("success"))
+        {
+            ErrorReporter.Report(EErrorCode.ServerUnknown, context, jsonData);
+            return null;
+        }
+
         var success = innerJsonData["success"];
         WriteSuccessLog(success, context);
         return success;

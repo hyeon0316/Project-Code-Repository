@@ -8,7 +8,7 @@ public class QuitNodeExecutor : IDialogueNodeExecutor
         var options = DialogueManager.Instance.ConsumeDynamicOptions();
         if (options.Count > 0)
         {
-            options.Add(new DialogueNodeOption(Localize.Get("DIALOGUE_EXIT"), DialogueManager.Instance.QuitDialogue));
+            options.Add(new DialogueNodeOption(Localize.Get("DIALOGUE_EXIT"), DialogueManager.Instance.QuitDialogue, EDialogueOptionType.Quit));
             DialogueManager.Instance.UI.SetInteractableNextButton(false);
             DialogueManager.Instance.UI.SetOption(options);
             return;

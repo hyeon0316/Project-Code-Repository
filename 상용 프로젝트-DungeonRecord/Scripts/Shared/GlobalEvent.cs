@@ -46,26 +46,27 @@ public class GlobalEvent<T> where T : struct
 
     public void OnUpdate()
     {
-        if (m_EventQueue.Count == 0)
-            return;
-
-        var param = m_EventQueue.Dequeue();
-        for (int i = m_EventHandlers.Count - 1; i >= 0; i--)
+        int count = m_EventQueue.Count;
+        for (int n = 0; n < count; n++)
         {
-            IEventHandler handler = m_EventHandlers[i];
-            if (handler == null)
+            T param = m_EventQueue.Dequeue();
+            for (int i = m_EventHandlers.Count - 1; i >= 0; i--)
             {
-                Debug.LogError("Handler is null");
-                m_EventHandlers.RemoveAt(i);
-                continue;
+                IEventHandler handler = m_EventHandlers[i];
+                if (handler == null)
+                {
+                    Debug.LogError("Handler is null");
+                    m_EventHandlers.RemoveAt(i);
+                    continue;
+                }
+                if (handler is Object unityObj && unityObj == null)
+                {
+                    Debug.LogError($"Handler is destroyed: {handler.GetType().Name}");
+                    m_EventHandlers.RemoveAt(i);
+                    continue;
+                }
+                handler.OnEvent(param);
             }
-            if (handler is Object unityObj && unityObj == null)
-            {
-                Debug.LogError($"Handler is destroyed: {handler.GetType().Name}");
-                m_EventHandlers.RemoveAt(i);
-                continue;
-            }
-            handler.OnEvent(param);
         }
     }
 }

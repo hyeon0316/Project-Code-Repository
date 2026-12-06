@@ -15,6 +15,9 @@ public abstract class Actor : MonoBehaviour, TownContents.IInteractable
     protected ActorHUD m_HUD;
     protected Animator m_Animator;
 
+    private TalkActorStep m_CurTalkStep;
+    private Vector3? m_OverHeadOffset;
+
     protected virtual void Awake()
     {
         m_Animator = this.GetComponent<Animator>();
@@ -37,11 +40,13 @@ public abstract class Actor : MonoBehaviour, TownContents.IInteractable
         if (m_Renderer is SpriteRenderer spriteRenderer)
             spriteRenderer.sprite = sprite;
         m_Animator.runtimeAnimatorController = animator;
+        m_OverHeadOffset = null;
     }
 
     private void OnEnable()
     {
         ContentsManager.Instance.Get<QuestContents>().OnQuestStateChanged += UpdateQuestIcon;
+        ContentsManager.Instance.Get<QuestContents>().OnQuestStateChanged += UpdateGuideTarget;
     }
 
     protected virtual void Start()
@@ -50,11 +55,14 @@ public abstract class Actor : MonoBehaviour, TownContents.IInteractable
             .AssetInstantiate<ActorHUD>(ActorHUD.AssetID, UIManager.Instance.HudLayer);
         m_HUD.Init(m_Data.Name, GetOverHeadPos);
         UpdateQuestIcon();
+        UpdateGuideTarget();
     }
 
     private void OnDisable()
     {
         ContentsManager.Instance.Get<QuestContents>().OnQuestStateChanged -= UpdateQuestIcon;
+        ContentsManager.Instance.Get<QuestContents>().OnQuestStateChanged -= UpdateGuideTarget;
+        QuestGuide.Apply(false, GetOverHeadPos);
     }
 
     private void OnDestroy()
@@ -68,11 +76,18 @@ public abstract class Actor : MonoBehaviour, TownContents.IInteractable
 
     public Vector3 GetOverHeadPos()
     {
+        if (m_Renderer is SpriteRenderer spriteRenderer && spriteRenderer.sprite != null)
+        {
+            if (m_OverHeadOffset == null)
+                m_OverHeadOffset = CharacterPositionUtil.GetOverHeadOffset(spriteRenderer);
+            return CharacterPositionUtil.ToOverHeadPos(spriteRenderer, m_OverHeadOffset.Value);
+        }
         return CharacterPositionUtil.GetOverHeadPos(m_Renderer);
     }
 
     public virtual void SetDialogue()
     {
+        m_CurTalkStep = ContentsManager.Instance.Get<QuestContents>().GetTalkStep(m_Data.ID);
         m_HUD.SetHidden(true);
         ContentsManager.Instance.Get<TownContents>().
             Send(new TownContentsPararm(TownContentsPararm.EType.StartDialogue, this.transform));
@@ -92,36 +107,22 @@ public abstract class Actor : MonoBehaviour, TownContents.IInteractable
     {
         var contents = ContentsManager.Instance.Get<QuestContents>();
 
-        // CurTargetQuestID가 있으면 해당 quest를 우선으로 체크
-        if (!string.IsNullOrEmpty(contents.CurTargetQuestID))
+        // InProgress > CanStart 순으로 체크 (Hidden 제외)
+        var step = contents.GetTalkStep(m_Data.ID);
+        if (step != null)
         {
-            var steps = contents.GetCurProgressTalkSteps(m_Data.ID);
-            foreach (var s in steps)
+            var quest = step.GetQuest();
+            if (quest.Info.Type != EQuestType.Hidden)
             {
-                if (s.QuestID == contents.CurTargetQuestID)
-                {
-                    var quest = s.GetQuest();
-                    m_HUD.UpdateQuestIcon(quest.Info.Type, quest.State);
-                    return;
-                }
+                m_HUD.UpdateQuestIcon(quest.Info.Type, quest.State);
+                return;
             }
-        }
-
-        // InProgress > CanStart 순으로 체크 (Normal 제외)
-        var inProgressSteps = contents.GetCurProgressTalkSteps(m_Data.ID);
-        foreach (var s in inProgressSteps)
-        {
-            var quest = s.GetQuest();
-            if (quest.Info.Type == EQuestType.Normal)
-                continue;
-            m_HUD.UpdateQuestIcon(quest.Info.Type, quest.State);
-            return;
         }
 
         var canStart = contents.GetCanStartQuests(m_Data.ID);
         foreach (var q in canStart)
         {
-            if (q.Info.Type == EQuestType.Normal)
+            if (q.Info.Type == EQuestType.Hidden)
                 continue;
             m_HUD.UpdateQuestIcon(q.Info.Type, q.State);
             return;
@@ -130,32 +131,15 @@ public abstract class Actor : MonoBehaviour, TownContents.IInteractable
         m_HUD.HideQuestIcon();
     }
 
-    public DialogueGraph GetDialogue()
+    private void UpdateGuideTarget()
     {
-        var step = GetCurTalkStep();
-        return step != null ? step.GetDialogue() : m_Data.DefaultDialogue;
+        var target = QuestGuide.Resolve();
+        QuestGuide.Apply(target.Type == QuestGuide.ETargetType.Actor && target.ID == m_ActorID, GetOverHeadPos);
     }
 
-    private TalkActorStep GetCurTalkStep()
+    public DialogueGraph GetDialogue()
     {
-        var contents = ContentsManager.Instance.Get<QuestContents>();
-        var curSteps = contents.GetCurProgressTalkSteps(m_Data.ID);
-
-        // CurTargetQuestID가 있으면 해당 quest step을 우선으로 체크
-        if (!string.IsNullOrEmpty(contents.CurTargetQuestID))
-        {
-            foreach (var s in curSteps)
-            {
-                if (s.QuestID == contents.CurTargetQuestID)
-                    return s as TalkActorStep;
-            }
-        }
-
-        // InProgress step 중 첫 번째
-        if (curSteps.Count != 0)
-            return curSteps[0] as TalkActorStep;
-
-        return null;
+        return m_CurTalkStep != null ? m_CurTalkStep.GetDialogue() : m_Data.DefaultDialogue;
     }
 
     public void SetHighlight(bool highlight)
@@ -183,7 +167,8 @@ public abstract class Actor : MonoBehaviour, TownContents.IInteractable
                     ContentsManager.Instance.Get<QuestContents>().StartQuest(id);
                     DialogueManager.Instance.SetGraph(acceptDialogue);
                     DialogueManager.Instance.ContinueDialogue();
-                }));
+                },
+                EDialogueOptionType.Quest));
         }
         DialogueManager.Instance.RegisterDynamicOptions(dynamicOptions);
 
@@ -191,9 +176,11 @@ public abstract class Actor : MonoBehaviour, TownContents.IInteractable
 
     private void CheckTalkStep()
     {
-        var talkStep = GetCurTalkStep();
-        if (talkStep != null)
-            talkStep.CompleteStep();
+        if (m_CurTalkStep == null)
+            return;
+
+        GameEventReporter.Report(EGameEventType.TalkQuestStep, m_CurTalkStep.StepID);
+        m_CurTalkStep = null;
     }
 
 

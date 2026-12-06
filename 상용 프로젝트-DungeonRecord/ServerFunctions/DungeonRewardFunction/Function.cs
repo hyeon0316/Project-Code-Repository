@@ -15,14 +15,17 @@ namespace BackendFunction
             try
             {
                 Backend.Initialize(ref stream);
+                ReadBatcher.Clear();
+                WriteBatcher.Clear();
 
                 var rewardID = Backend.Content["rewardID"].ToString();
                 var rewardTableID = Backend.Content["RewardTableID"].ToString();
-                var inventoryConfigTableID = Backend.Content["inventoryConfigTableID"].ToString();
+                var gameConfigTableID = Backend.Content["gameConfigTableID"].ToString();
+                var expTableID = Backend.Content["expTableID"].ToString();
 
                 return Backend.HasKey("isWearable")
-                    ? WearableGiver.Give(rewardID, rewardTableID, inventoryConfigTableID)
-                    : StackableGiver.Give(rewardID, rewardTableID, inventoryConfigTableID);
+                    ? WearableGiver.Give(rewardID, rewardTableID, gameConfigTableID, expTableID)
+                    : StackableGiver.Give(rewardID, rewardTableID, gameConfigTableID, expTableID);
             }
             catch (RewardException re)
             {
@@ -30,7 +33,7 @@ namespace BackendFunction
             }
             catch (Exception e)
             {
-                return ReturnObject.Error(e.Message);
+                return ReturnObject.Error(8001, e.Message);
             }
         }
     }

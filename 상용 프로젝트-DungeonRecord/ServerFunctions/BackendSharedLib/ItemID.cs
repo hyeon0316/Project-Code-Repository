@@ -10,8 +10,11 @@ namespace BackendSharedLib
         public static bool IsCurrency(int id) => GetType(id) == 1;
         public static bool IsWearable(int id) => GetType(id) == 2;
         public static bool IsWeapon(int id) => GetType(id) == 3;
-        public static bool IsStackable(int id) => GetType(id) == 4;
+        public static bool IsStackable(int id) => GetType(id) == 4 || GetType(id) == 5;
         public static bool IsExp(int id) => GetType(id) == 6;
+        public static bool IsCharacter(int id) => GetType(id) == 7;
+
+        public const int OPPOSITE_STARTER = 70000;
 
         // 장비(Type=2) SubType → 타입 문자열
         public static string GetEquipSubTypeName(int id)
@@ -26,7 +29,16 @@ namespace BackendSharedLib
             };
         }
 
-        // Rarity 숫자 → bool (A 이상이면 true)
-        public static bool IsRarityLocked(int id) => GetRarity(id) >= 1;
+        // Rarity 자리 → 등급 이름 (B/A/S)
+        public static string GetGradeName(int id)
+        {
+            return GetRarity(id) switch
+            {
+                0 => "B",
+                1 => "A",
+                2 => "S",
+                _ => "B"
+            };
+        }
     }
 }

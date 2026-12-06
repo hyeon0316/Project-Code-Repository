@@ -25,12 +25,14 @@ public static class CIBuild
             string outputDir = Path.GetFullPath(rawDir);
 
             string bumpType = GetArg(args, "-bumpType") ?? "none";
+            bool isEnableLog = GetArg(args, "-enableLog") == "true";
 
+            // Play rejects reused version codes, so every build gets a new one regardless of bumpType
             if (bumpType != "none")
-            {
                 ApplyVersionBump(bumpType);
-                AssetDatabase.SaveAssets();
-            }
+            PlayerSettings.Android.bundleVersionCode++;
+            AssetDatabase.SaveAssets();
+            Debug.Log($"[CIBuild] Version: {PlayerSettings.bundleVersion} (vcode {PlayerSettings.Android.bundleVersionCode})");
 
             string buildName = $"v{PlayerSettings.bundleVersion}({PlayerSettings.Android.bundleVersionCode})";
             string outputPath = Path.Combine(outputDir, $"{buildName}.aab");
@@ -74,7 +76,10 @@ public static class CIBuild
                 locationPathName = outputPath,
                 target = BuildTarget.Android,
                 options = BuildOptions.None,
+                // ProjectSettings에 남기지 않도록 이번 빌드에만 적용 (버전 bump 커밋에 섞이지 않게)
+                extraScriptingDefines = isEnableLog ? new[] { "ENABLE_HDEBUG" } : null,
             };
+            Debug.Log($"[CIBuild] ENABLE_HDEBUG: {isEnableLog}");
 
             BuildReport report = BuildPipeline.BuildPlayer(options);
 
@@ -119,8 +124,7 @@ public static class CIBuild
         }
 
         PlayerSettings.bundleVersion = $"{major}.{minor}.{patch}";
-        PlayerSettings.Android.bundleVersionCode++;
-        Debug.Log($"[CIBuild] Version bumped: {current} → {PlayerSettings.bundleVersion} (vcode {PlayerSettings.Android.bundleVersionCode})");
+        Debug.Log($"[CIBuild] Version bumped: {current} → {PlayerSettings.bundleVersion}");
     }
 
     static string GetArg(string[] args, string name)

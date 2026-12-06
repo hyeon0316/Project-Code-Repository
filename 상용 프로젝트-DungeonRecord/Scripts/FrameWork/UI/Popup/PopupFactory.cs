@@ -4,7 +4,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
-public class PopupFactory 
+public class PopupFactory
 {
     private Queue<BasePopupParam> m_PararmQueue = new();
     private Stack<PopupBehaviour> m_ActivePopups = new();
@@ -35,7 +35,7 @@ public class PopupFactory
         }
     }
 
-    public ParamType PushMessage<ParamType>(AssetID assetID, string message) where ParamType : BasePopupParam , new()
+    public ParamType PushMessage<ParamType>(AssetID assetID, string message) where ParamType : BasePopupParam, new()
     {
         ParamType paramType = new();
         paramType.Set(assetID, message);
@@ -46,15 +46,16 @@ public class PopupFactory
 
     public void PopMessage()
     {
-        m_ActivePopups.Pop();
+        m_ActivePopups.TryPop(out _);
     }
 
     public void Clear()
     {
         foreach (var popup in m_ActivePopups)
         {
-            GameObject.DestroyImmediate(popup.gameObject);
+            GameObject.Destroy(popup.gameObject);
         }
         m_ActivePopups.Clear();
+        m_PararmQueue.Clear();
     }
 }

@@ -23,11 +23,9 @@ public static class RandomMapGenerator
             {
                 var picked = PickNodeType(layerCfg, rng);
                 var nodeType = RandomNodeTypeToStageNodeType(picked);
-                var node = tree.CreateNode(nodeType, r, c, MakeGuid(seed, r, c));
-
                 // 중앙 기준 row 좌표: r번째 노드 → (r - (N-1)/2) * spacing
                 float rowOffset = (r - (nodeCount - 1) / 2f) * spacing;
-                node.Position = new Vector2(c * spacing, rowOffset);
+                var node = tree.CreateNode(nodeType, new Vector2(c * spacing, rowOffset), MakeGuid(seed, r, c));
 
                 if (node is EnemyStageNode enemyNode)
                 {

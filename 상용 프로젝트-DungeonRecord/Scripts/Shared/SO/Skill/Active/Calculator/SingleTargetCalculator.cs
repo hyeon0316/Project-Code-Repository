@@ -25,8 +25,7 @@ public class SingleTargetCalculator : SkillTargetCalculator
     public override SkillUIData GetUIData() => new SkillUIData
     {
         Type = SkillUIData.EType.Range,
-        Range = Range,
-        Color = Color.green
+        Range = Range
     };
 
     public override string GetTypeName()

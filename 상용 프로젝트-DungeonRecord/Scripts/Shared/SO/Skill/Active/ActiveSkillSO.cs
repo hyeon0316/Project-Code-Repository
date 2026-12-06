@@ -7,8 +7,10 @@ using UnityEngine;
 [CreateAssetMenu(menuName = "SO/Character/Skill/Active")]
 public class ActiveSkillSO : ScriptableObject
 {
+    public string Name => Localize.Get(NameKey);
+
     public string ID;
-    public string Name;
+    public string NameKey;
     public int MpCost;
     public string[] EffectIDs;
 
@@ -17,6 +19,9 @@ public class ActiveSkillSO : ScriptableObject
 
     private void OnValidate()
     {
+        if (!string.IsNullOrEmpty(ID))
+            return;
+
         ID = this.name;
 #if UNITY_EDITOR
         UnityEditor.EditorUtility.SetDirty(this);

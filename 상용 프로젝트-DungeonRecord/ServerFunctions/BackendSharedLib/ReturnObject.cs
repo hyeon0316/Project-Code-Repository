@@ -1,5 +1,6 @@
 using BackEnd;
 using BackEnd.BackndLitJson;
+using Newtonsoft.Json;
 using System.Collections.Generic;
 using System.IO;
 
@@ -12,8 +13,14 @@ namespace BackendSharedLib
             Backend.GameLog.InsertLogV2("Potential Cheater", param);
 
             var suspect = new JsonData();
-            suspect["suspect"] = "비정상 이용이 감지되어 이용이 제한됩니다.\n 자세한 내용은 ~~로 문의 바랍니다";
+            suspect["suspect"] = "비정상 이용이 감지되어 이용이 제한됩니다.\n 자세한 내용은 고객센터로 문의 바랍니다";
             return Backend.JsonToStream(suspect);
+        }
+
+        public static Stream AlreadyClaimed(Param param)
+        {
+            Backend.GameLog.InsertLogV2("Duplicate Request", param);
+            return Success(JsonConvert.SerializeObject(new TransactionResult { AlreadyClaimed = true }));
         }
 
         public static Stream Error(int code, string detail)
@@ -29,6 +36,13 @@ namespace BackendSharedLib
         public static Stream Error(string msg)
         {
             return Error(8000, msg);
+        }
+
+        public static Stream Success(JsonData jsonData)
+        {
+            var success = new JsonData();
+            success["success"] = jsonData;
+            return Backend.JsonToStream(success);
         }
 
         public static Stream Success(string msg)

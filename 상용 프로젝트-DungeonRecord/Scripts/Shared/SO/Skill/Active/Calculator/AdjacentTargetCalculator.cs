@@ -29,8 +29,7 @@ public class AdjacentTargetCalculator : SkillTargetCalculator
     public override SkillUIData GetUIData() => new SkillUIData
     {
         Type = SkillUIData.EType.AdjacentRange,
-        Range = Range,
-        Color = Color.yellow
+        Range = Range
     };
 
     public override string GetTypeName()
