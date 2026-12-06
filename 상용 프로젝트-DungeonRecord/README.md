@@ -1,6 +1,6 @@
 # DungeonRecord
 
-구글 플레이 링크 : https://play.google.com/store/apps/details?id=com.HyeonStudio.GooglePlay_UpcomingReleases (검토중)
+구글 플레이 링크 : https://play.google.com/store/apps/details?id=com.HyeonStudio.GooglePlay_UpcomingReleases 
 
 ## 프로젝트 소개
 - 개발기간 : 2024/03/28 ~ 2026/11/25
