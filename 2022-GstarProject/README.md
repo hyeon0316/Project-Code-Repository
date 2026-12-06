@@ -116,7 +116,7 @@ https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bf
 기존 방식과 같은 상태 머신을 개체별 `Update` + `NavMeshAgent`로 만든 비교용 구현(`OopEnemyBaseline`)을 두고, 개선안마다 토글로 A/B 비교함.
 https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/2022-GstarProject/Scripts/Test/OopEnemyBaseline.cs#L28-L99
 
-<img width="400" height="400" alt="MassEnemyBenchmark" src="Images/MassEnemyBenchmark.gif" />
+<img width="400" height="225" alt="MassEnemyBenchmark" src="Images/MassEnemyBenchmark.gif" />
 
 - 원본
 
