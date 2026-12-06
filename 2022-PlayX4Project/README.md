@@ -37,63 +37,7 @@
 ### <a id="dialogue"></a>대화 시스템
 
 대사 목록을 `Queue`에 담고 하나씩 꺼내며, 명령어면 분기하고 아니면 화면에 출력함.
-<details><summary>코드 펼치기 (50줄)</summary>
-
-```csharp
-private  void NextSentence()
-{
-    string curSentense = _sentences.Peek();
-    if (curSentense.Equals(DELETE_SENTENCE))
-    {
-        HandleDeleteSentence();
-    }
-    else if (curSentense.Equals(REPEAT_SENTENCE))
-    {
-        HandleRepeatSentence();
-    }
-    else if (curSentense.Equals(MOVE_CAMERA))
-    {
-        HandleMoveCamera();
-    }
-    else if(curSentense.Equals(RESET_CAMERA))
-    {
-        HandleResetCamera();
-    }
-    else
-    {
-        HandleNormalSentence();
-    }
-}
-private void HandleDeleteSentence()
-{
-    CurNpc.RemoveDataUntilTaget(DELETE_SENTENCE);
-    CloseTalkPanel();
-}
-private void HandleRepeatSentence()
-{
-    CloseTalkPanel();
-}
-private void HandleMoveCamera()
-{
-    _sentences.Dequeue();
-    CameraManager.Instance.SetTarget(CachingManager.Instance().SecondFloorCameraPos);
-    PlayerManager.Instance.Player.ChangeDirection(false);
-}
-private void HandleResetCamera()
-{
-    CameraManager.Instance.SetTarget(CurNpc.gameObject);
-    PlayerManager.Instance.Player.DelayChangeDirCo(2f, true);
-    HandleNormalSentence();
-}
-private void HandleNormalSentence()
-{
-    SetActiveTalkPanel(false);
-    Invoke(nameof(DelayNextTalk), 0.5f);
-}
-```
-
-</details>
-[`DialogueManager.cs` L87-141 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/2022-PlayX4Project/Scripts/Manager/DialogueManager.cs#L87-L141)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/2022-PlayX4Project/Scripts/Manager/DialogueManager.cs#L87-L141
 
 **1. 대사 목록 안의 명령어로 연출 제어**
 
@@ -126,26 +70,7 @@ public void RemoveDataUntilTaget(string target)
 1페이즈가 사망하면 전환 대사를 출력한 뒤, 같은 위치에 2페이즈 프리팹을 생성함.
 페이즈마다 클래스가 따로 있어, 한 클래스 안에서 페이즈 플래그로 모든 패턴을 분기하지 않음.
 전환 연출은 대화 시스템을 그대로 써서, 보스 대사도 일반 대사처럼 인스펙터에서 수정함.
-```csharp
-protected override IEnumerator DeadEventCo()
-{
-    _anim.SetTrigger("Stop");
-    CancelInvoke(nameof(Moving));
-    _enemyNav.isStopped = true;
-    _enemyNav.enabled = false;
-    DialogueManager.Instance.OnDialogue(_eventSentences.ToList());
-    DialogueManager.Instance.SetPanelPos(GameObject.Find("Demon_Page1").transform.position + new Vector3(0.7f, 0.7f, 0));
-    yield return new WaitForSeconds(3f);
-    DialogueManager.Instance.SetActiveTalkPanel(false);
-    _anim.SetTrigger("Dead");
-    while (true)
-    {
-        // ...
-    }
-    Destroy(this.transform.gameObject, Time.deltaTime);
-}
-```
-[`Necromancer.cs` L162-187 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/2022-PlayX4Project/Scripts/Life/Enemy/Necromancer.cs#L162-L187)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/2022-PlayX4Project/Scripts/Life/Enemy/Necromancer.cs#L162-L187
 
 **2. 체력 절반에서 한 번만 발동하는 패턴**
 
@@ -156,22 +81,7 @@ protected override IEnumerator DeadEventCo()
 
 트랩은 `OnEnable`에서 플레이어 위치로 이동하고 1.5초 뒤 스스로 꺼짐.
 보스는 트랩을 2초 간격으로 다시 켜기만 하면 되므로, 추적 로직 없이 플레이어를 따라오는 장판이 됨.
-```csharp
-private void OnEnable()
-{
-   _timer = 0;
-   transform.position =PlayerManager.Instance.Player.transform.position + new Vector3(0,0.7f,0);
-   SoundManager.Instance.Play("Enemy/Bringer/BringerTrap",SoundType.Effect);
-}
-
-private void Update()
-{
-   _timer += Time.deltaTime;
-   if(_timer >=1.5f)
-      gameObject.SetActive(false);
-}
-```
-[`BringerTrap.cs` L20-32 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/2022-PlayX4Project/Scripts/Life/Enemy/SkillObj/BringerTrap.cs#L20-L32)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/2022-PlayX4Project/Scripts/Life/Enemy/SkillObj/BringerTrap.cs#L20-L32
 
 2페이즈의 폭탄·화염구는 시작할 때 미리 만들어 두고 재사용하며, 2페이즈의 패턴 선택 조건(거리·축 정렬·누적 피격)은 팀원이 작성함.
 
@@ -192,27 +102,7 @@ private void Update()
 수치를 바꿀 때 에디터를 열거나 다시 빌드하지 않고 파일만 고치면 됨.
 
 파일이 없으면 인스펙터에 등록한 기본값(`StatObj`)으로 생성하므로 첫 실행도 정상 동작함.
-```csharp
-public sealed class JsonToDataManager : SingletonAwake<JsonToDataManager>
-{
-    private const string SETTING_PATH = "./setting.Json";
-    public StatWrapper Data { get; set; }
-    [SerializeField] private StatObj[] _basicStats;
-    public async UniTask Save()
-    {
-        // ...
-    }
-    public async UniTask Load()
-    {
-        // ...
-    }
-    private StatWrapper SetBasicData()
-    {
-        // ...
-    }
-}
-```
-[`JsonToDataManager.cs` L9-66 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/2022-PlayX4Project/Scripts/Manager/JsonToDataManager.cs#L9-L66)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/2022-PlayX4Project/Scripts/Manager/JsonToDataManager.cs#L9-L66
 
 <sub>[↑ 목차](#toc)</sub>
 
@@ -222,24 +112,6 @@ public sealed class JsonToDataManager : SingletonAwake<JsonToDataManager>
 하나의 클래스로 두면 재료 아이템에도 쓰지 않는 칸이 보여, 채우지 말아야 할 칸을 채워도 알아채기 어려움.
 
 `CustomEditor`로 인스펙터를 직접 그려, 선택한 타입에 필요한 필드만 표시함.
-```csharp
-#if UNITY_EDITOR
-[CustomEditor(typeof(Item))]
-public class ItemInspector : Editor
-{
-    private Item _item = null;
-    // target은 Editor에 있는 변수로 선택한 오브젝트를 받아옴.
-    private void OnEnable()
-    {
-        _item = (Item) target;
-    }
-    public override void OnInspectorGUI()
-    {
-        // ...
-    }
-}
-#endif
-```
-[`Item.cs` L13-50 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/2022-PlayX4Project/Scripts/Life/Player/Inventory/Item.cs#L13-L50)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/2022-PlayX4Project/Scripts/Life/Player/Inventory/Item.cs#L13-L50
 
 <sub>[↑ 목차](#toc)</sub>

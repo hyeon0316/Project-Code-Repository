@@ -89,24 +89,7 @@ BackendSharedLib      : 공용 응답·트랜잭션·요청 멱등 처리·아�
 
 모든 실패를 재시도하면 검증 실패(`Suspect`, 재화 부족)까지 반복 요청하게 됨.
 네트워크 불안정·서버 혼잡·서버 내부 오류만 재시도 대상으로 분류함.
-```csharp
-public static bool IsRetryable(BackendReturnObject bro)
-{
-    if (!bro.IsSuccess())
-    {
-        EErrorCode code = BackendErrorHandler.Classify(bro, EErrorCode.BFuncInvokeFailed);
-        return code == EErrorCode.NetworkUnstable || code == EErrorCode.ServerBusy;
-    }
-
-    var inner = JsonMapper.ToObject(bro.GetReturnValuetoJSON()["result"].ToString());
-    if (!inner.ContainsKey("error") || !inner["error"].IsObject || !inner["error"].ContainsKey("code"))
-        return false;
-
-    return int.TryParse(inner["error"]["code"].ToString(), out int serverCode)
-        && serverCode == (int)EErrorCode.ServerInternal;
-}
-```
-[`BFuncResponseHandler.cs` L45-59 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/BFuncResponseHandler.cs#L45-L59)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/BFuncResponseHandler.cs#L45-L59
 
 모든 BFunc 호출을 `BFuncInvoker` 한 곳으로 모아, 재시도 정책이 호출부마다 갈라지지 않게 함.
 재화·보상이 걸린 호출 14곳이 같은 경로를 씀.
@@ -117,51 +100,13 @@ public static bool IsRetryable(BackendReturnObject bro)
 첫 요청이 이미 처리됐다면 두 번째 요청은 처리하면 안 되고, **첫 요청의 결과를 그대로 돌려줘야** 함.
 
 클라이언트는 재시도할 호출에만 GUID를 붙이고, 재시도 동안 같은 ID를 유지함.
-```csharp
-public static async UniTask<BackendReturnObject> InvokeAsync(string function, Param param, int retryMax = 0)
-{
-    if (retryMax > 0)
-        param.Add("requestID", System.Guid.NewGuid().ToString("N"));
-
-    var bro = await InvokeOnce(function, param);
-    for (int retry = 0; retry < retryMax && BFuncResponseHandler.IsRetryable(bro); retry++)
-    {
-        await UniTask.Delay(RETRY_DELAY_MS, ignoreTimeScale: true);
-        bro = await InvokeOnce(function, param);
-    }
-    return bro;
-}
-```
-[`BFuncInvoker.cs` L9-21 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/BFuncInvoker.cs#L9-L21)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/BFuncInvoker.cs#L9-L21
 
 서버(`RequestGuard`)는 처리한 요청의 ID와 응답을 유저 데이터에 최근 20건 보관함.
 같은 ID가 다시 오면 아무것도 처리하지 않고 저장된 응답을 돌려줌.
-```csharp
-public static bool TryReplay(UserData userData, out Stream replay)
-{
-// ...
-    var log = userData.RequestLogs.Find(r => r.ID == requestID);
-    if (log == null)
-        return false;
-// ...
-    replay = ReturnObject.Success(log.Result);
-    return true;
-}
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/ServerFunctions/BackendSharedLib/RequestGuard.cs#L10-L26
 
-public static string Commit(UserData userData, string resultJson)
-{
-// ...
-        userData.RequestLogs.Add(new RequestRecord { ID = requestID, Result = resultJson });
-        if (userData.RequestLogs.Count > KEEP_COUNT)
-            userData.RequestLogs.RemoveRange(0, userData.RequestLogs.Count - KEEP_COUNT);
-// ...
-    var userParam = new Param();
-    userParam.Add("userData", userData);
-    WriteBatcher.ReplaceWrite("UserData", userParam);
-    return WriteBatcher.Flush();
-}
-```
-[`RequestGuard.cs` L10-42 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/ServerFunctions/BackendSharedLib/RequestGuard.cs#L10-L42)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/ServerFunctions/BackendSharedLib/RequestGuard.cs#L28-L36
 
 핵심은 **요청 기록과 상태 변경을 같은 쓰기에 묶은 것**.
 `Commit()`이 요청 기록을 `UserData`에 넣고, 재화·천장 카운트 변경과 함께 한 번에 기록함.
@@ -170,20 +115,8 @@ public static string Commit(UserData userData, string resultJson)
 가챠처럼 결과가 난수인 요청에서 특히 중요함.
 재처리하면 다른 결과가 나오므로, 처리 여부만이 아니라 **그때의 결과까지** 되돌려줘야 연출과 실제 지급이 일치함.
 가챠 펑션은 유저 데이터를 읽은 직후 재응답 여부를 확인하고, 결과를 만든 뒤 `Commit()`으로 마무리함.
-```csharp
-var userData = JsonConvert.DeserializeObject<UserData>(readResult["UserData"]["userData"].ToJson());
-if (RequestGuard.TryReplay(userData, out var replay))
-    return replay;
-```
-[`Function.cs` L46-48 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/ServerFunctions/CharacterGachaFunction/Function.cs#L46-L48)
-```csharp
-var responseJson = JsonConvert.SerializeObject(response);
-var writeResult = RequestGuard.Commit(userData, responseJson);
-if (!string.IsNullOrEmpty(writeResult))
-    return ReturnObject.Error(writeResult);
-return ReturnObject.Success(responseJson);
-```
-[`Function.cs` L151-155 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/ServerFunctions/CharacterGachaFunction/Function.cs#L151-L155)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/ServerFunctions/CharacterGachaFunction/Function.cs#L46-L48
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/ServerFunctions/CharacterGachaFunction/Function.cs#L151-L155
 
 **3. 지급 도중 실패해도 잃지 않게 — 2단계 지급**
 
@@ -199,36 +132,10 @@ return ReturnObject.Success(responseJson);
                          → 다음 접속 시 UpdateUser가 남은 기록을 지급하고 보상 팝업 표시
 ```
 
-```csharp
-PendingGrant grant;
-UserData userData;
-try
-{
-    var json = bro.GetReturnValuetoJSON()["postItems"];
-    var items = isAll ? PostItemGetter.GetAll(json) : PostItemGetter.Get(json);
-    grant = new PendingGrant { ID = Guid.NewGuid().ToString("N"), Items = items };
-
-    var userBro = Backend.GameData.GetMyData("UserData", new Where());
-    if (!userBro.IsSuccess())
-        throw new Exception($"Get UserData failed: {userBro.ErrorCode}");
-    userData = JsonConvert.DeserializeObject<UserData>(userBro.FlattenRows()[0]["userData"].ToJson());
-
-    var recordResult = PendingGrantService.Record(userData, grant);
-    if (!string.IsNullOrEmpty(recordResult))
-        throw new Exception(recordResult);
-}
-```
-[`Function.cs` L89-105 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/ServerFunctions/MailReceiveFunction/Function.cs#L89-L105)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/ServerFunctions/MailReceiveFunction/Function.cs#L89-L105
 
 남은 기록은 접속 시 호출되는 `UpdateUser`가 몰아서 지급함.
-```csharp
-if (userData.PendingGrants.Count > 0)
-{
-    result.PendingReward = PendingGrantService.Grant(userData, new List<PendingGrant>(userData.PendingGrants),
-        Backend.Content["gameConfigTableID"].ToString());
-}
-```
-[`Function.cs` L42-46 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/ServerFunctions/UpdateUserFunction/Function.cs#L42-L46)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/ServerFunctions/UpdateUserFunction/Function.cs#L42-L46
 
 기록 쓰기 자체가 실패하면 별도 로그(`Mail Received Not Recorded`)를 남겨 CS로 추적할 수 있게 함.
 
@@ -237,18 +144,7 @@ if (userData.PendingGrants.Count > 0)
 Google Play는 Confirm하지 않은 구매를 3일 뒤 자동 환불함.
 반대로 지급 전에 Confirm하면, 지급이 실패했을 때 돈만 나가고 다시 처리할 기회가 사라짐.
 그래서 **서버 지급 → Confirm** 순서를 고정함.
-```csharp
-private void CompleteGrant(PendingOrder order, string productID, TransactionResult result)
-{
-    m_GrantHandler.OnIAPGranted(productID, result);
-    m_StoreController.ConfirmPurchase(order);
-    m_ProcessingTransactions.Remove(order.Info.TransactionID);
-
-    m_PurchaseHandler?.OnPurchaseSuccess(productID);
-    m_PurchaseHandler = null;
-}
-```
-[`IAPManager.cs` L178-186 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/Manager/IAPManager.cs#L178-L186)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/Manager/IAPManager.cs#L178-L186
 
 Confirm이 실패하거나 앱이 그 사이 종료되면, 다음 실행 때 스토어가 같은 주문을 Pending으로 다시 줌.
 서버는 영수증 토큰별 지급 기록을 보고 세 경우로 나눔.
@@ -259,37 +155,9 @@ Confirm이 실패하거나 앱이 그 사이 종료되면, 다음 실행 때 스
 | pending | 검증은 됐는데 지급 쓰기가 실패 | 검증 생략하고 지급만 다시 (재검증하면 `UsedReceipt`로 거부되므로) |
 | 지급 완료 | 응답 유실 또는 Confirm 실패 | 그때의 지급 결과 + `alreadyGranted` 반환 → 클라는 Confirm만 |
 
-```csharp
-var grant = receiptGrants.Find(g => g.Token == token);
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/ServerFunctions/ShopFunction/RealPurchase.cs#L57-L68
 
-if (grant != null && !grant.IsPending)
-{
-    // ... 그때의 지급 결과를 만들어
-    grantedJson["alreadyGranted"] = true;
-    return ReturnObject.Success(grantedJson.ToString(Formatting.None));
-}
-
-if (grant == null)
-{
-    var bro = Backend.Receipt.IsValidateGooglePurchase(productID, token, "뒤끝펑션 구글 영수증 검증", false);
-    if (!bro.IsSuccess())
-    {
-        // ...
-        if (bro.ErrorCode == "UsedReceipt")
-        {
-            logParam.Add("productID", productID);
-            Backend.GameLog.InsertLogV2("UsedReceipt Not Granted", logParam);
-            return ReturnObject.Error(7002, $"{bro.ErrorCode} : {bro.Message}");
-        }
-        // ...
-    }
-
-    grant = new ReceiptGrant { Token = token, IsPending = true, Stackables = new List<string>() };
-    AddReceiptGrant(receiptGrants, grant);
-    // ... pending 기록을 먼저 저장한 뒤 아래에서 지급
-}
-```
-[`RealPurchase.cs` L53-108 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/ServerFunctions/ShopFunction/RealPurchase.cs#L53-L108)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/ServerFunctions/ShopFunction/RealPurchase.cs#L93-L107
 
 기록 없이 `UsedReceipt`가 나오면 pending 기록 쓰기가 실패했거나 다른 계정의 토큰을 재사용한 경우임.
 이때는 에러로 응답해 클라이언트가 Confirm하지 않게 하고, **Google 자동 환불에 맡김**.
@@ -298,52 +166,12 @@ if (grant == null)
 클라이언트에서는 두 가지를 더 처리함.
 - 앱 시작 직후 스토어가 미처리 주문을 넘겨주는데, 이 시점엔 인벤토리가 아직 준비되지 않음.
   지급 핸들러가 등록될 때까지 주문을 큐에 보관했다가 한 번에 처리함.
-  ```csharp
-  public void SetGrantHandler(IIAPGrantHandler handler)
-  {
-      m_GrantHandler = handler;
-      if (m_GrantHandler == null)
-          return;
-      var queued = new List<PendingOrder>(m_QueuedOrders);
-      m_QueuedOrders.Clear();
-      foreach (var order in queued)
-      {
-          HandlePurchasePending(order);
-      }
-  }
+  https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/Manager/IAPManager.cs#L70-L82
 
-  private void HandlePurchasePending(PendingOrder order)
-  {
-      if (m_GrantHandler == null)
-      {
-          m_QueuedOrders.Add(order);
-          return;
-      }
-      string transactionID = order.Info.TransactionID;
-      if (!m_ProcessingTransactions.TryAdd(transactionID, 0))
-          return;
-      // ... 서버 검증 요청
-  }
-  ```
-  [`IAPManager.cs` L70-110 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/Manager/IAPManager.cs#L70-L110)
+  https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/Manager/IAPManager.cs#L91-L101
 - 같은 주문이 중복으로 들어오는 경우를 `TransactionID` 기준으로 막고,
   재시도 횟수를 넘기면 다음 앱 시작의 Pending 재처리에 맡김.
-  ```csharp
-  private bool TryConsumeRetry(string transactionID, BackendReturnObject bro)
-  {
-      if (!BFuncResponseHandler.IsRetryable(bro))
-          return false;
-
-      // 재시도 실패 시 다음 앱 시작의 Pending 재처리에 맡긴다.
-      int count = m_ProcessingTransactions[transactionID];
-      if (count >= RETRY_MAX)
-          return false;
-
-      m_ProcessingTransactions[transactionID] = count + 1;
-      return true;
-  }
-  ```
-  [`IAPManager.cs` L158-170 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/Manager/IAPManager.cs#L158-L170)
+  https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/Manager/IAPManager.cs#L158-L170
 
 <sub>[↑ 목차](#toc)</sub>
 
@@ -359,32 +187,12 @@ if (grant == null)
 | 장비 포함 | 서버 응답 대기 | 등급·부옵션을 서버가 굴리므로 결과를 미리 알 수 없음 |
 
 먼저 반영할 때 **실제로 들어간 양**을 기록해둠 (보유 한도에 걸려 일부만 들어갈 수 있으므로).
-```csharp
-private void GrantOptimistic(string rewardID, string claimKey)
-{
-    var grant = new TransactionResult();
-    foreach (var entry in BDatabase.DungeonRewardDic[rewardID])
-    {
-        // ...
-    }
-    var appliedDic = ContentsManager.Instance.Get<InventoryContents>().AddStackableItem(grant.StackableDic);
-    var expTranslation = UserManager.Instance.ExpTranslation;
-    LastClearRewardBeforeLevel = expTranslation.CurLevel;
-    LastClearRewardBeforeExp = expTranslation.CurExp;
-    grant.GainedExp = Math.Min(grant.GainedExp, expTranslation.ExpRemainingToMax());
-    if (expTranslation.AddExp(grant.GainedExp))
-        ContentsManager.Instance.Get<QuestContents>().RefreshQuestAvailability();
-    UserManager.Instance.UserData.ClaimedDungeonRewardIDs.Add(claimKey);
-    LastClearReward = grant;
-    SendClaim(rewardID, claimKey, grant.GainedExp, appliedDic).Forget();
-}
-```
-[`DungeonContents.cs` L452-474 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dungeon/DungeonContents.cs#L452-L474)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dungeon/DungeonContents.cs#L452-L474
 
 서버가 거부하면 기록해둔 양만큼 정확히 되돌림.
 재시도 가능한 실패(네트워크)로 끝난 경우는 되돌리지 않음 — 서버에 도착했을 수 있고,
 도착했다면 다음 요청 때 멱등 처리로 정합이 맞춰지기 때문 ([중복/누락 방지](#dup-prevent) 2번).
-[`DungeonContents.cs` L476-490 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dungeon/DungeonContents.cs#L476-L490)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dungeon/DungeonContents.cs#L476-L490
 
 ```csharp
 if (BFuncResponseHandler.Parse(bro, "DungeonReward/ClaimOptimistic") != null || isRetryable)
@@ -409,23 +217,7 @@ UserManager.Instance.UserData.ClaimedDungeonRewardIDs.Remove(claimKey);
 **1. 소비는 요청, 확정은 서버 응답**
 
 아이템 사용 시 클라이언트는 "이걸 쓰겠다"만 보냄. 보유 수량 검사와 차감은 전부 서버에서 함.
-```csharp
-foreach (var kv in requiredStackables)
-{
-    int owned = stackRecords.GetValueOrDefault(kv.Key);
-    if (owned < kv.Value)
-    {
-        var p = new Param();
-        p.Add("itemID", kv.Key);
-        p.Add("ownedAmount", owned);
-        p.Add("requiredAmount", kv.Value);
-        return ReturnObject.Suspect(p);
-    }
-    // ... 차감
-}
-// ... 장비 인스턴스도 보유 여부 확인, 없으면 Suspect
-```
-[`Function.cs` L86-130 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/ServerFunctions/ConsumeItemFunction/Function.cs#L86-L130)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/ServerFunctions/ConsumeItemFunction/Function.cs#L86-L103
 
 보유량보다 많이 요청하거나 갖고 있지 않은 장비 인스턴스를 지목하면 `Suspect`로 응답함.
 같은 아이템이 요청에 여러 번 들어오는 경우를 대비해 먼저 합산한 뒤 한 번에 검사함
@@ -441,17 +233,7 @@ foreach (var kv in requiredStackables)
 | `Suspect(param)` | 정상 플레이로 불가능한 요청 | **GameLog에 자동 기록** 후 차단 |
 
 `Suspect`는 응답 생성과 로그 적재가 한 함수에 묶여 있어, 호출부가 로그를 빠뜨릴 수 없음.
-```csharp
-public static Stream Suspect(Param param)
-{
-    Backend.GameLog.InsertLogV2("Potential Cheater", param);
-
-    var suspect = new JsonData();
-    suspect["suspect"] = "비정상 이용이 감지되어 이용이 제한됩니다.\n 자세한 내용은 고객센터로 문의 바랍니다";
-    return Backend.JsonToStream(suspect);
-}
-```
-[`ReturnObject.cs` L11-18 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/ServerFunctions/BackendSharedLib/ReturnObject.cs#L11-L18)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/ServerFunctions/BackendSharedLib/ReturnObject.cs#L11-L18
 
 **3. 여러 테이블 갱신을 트랜잭션으로 묶음**
 
@@ -459,27 +241,7 @@ public static Stream Suspect(Param param)
 따로 쓰면 중간에 실패했을 때 한쪽만 반영된 상태가 남음.
 
 쓰기를 큐에 모았다가 `Flush()`에서 2건 이상이면 `TransactionWriteV2`로 묶음.
-```csharp
-public static string Flush()
-{
-    if (pendingWrites.Count == 0)
-        return "";
-    var writeTransactions = new List<TransactionValue>();
-    foreach (var pair in pendingWrites)
-        writeTransactions.Add(TransactionValue.SetUpdate(pair.tableName, new Where(), pair.param));
-    if (writeTransactions.Count > 1)
-    {
-        // ...
-    }
-    else
-    {
-        // ...
-    }
-    pendingWrites.Clear();
-    return "";
-}
-```
-[`WriteBatcher.cs` L29-52 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/ServerFunctions/BackendSharedLib/WriteBatcher.cs#L29-L52)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/ServerFunctions/BackendSharedLib/WriteBatcher.cs#L29-L52
 
 단일 테이블도 같은 API로 호출하므로, 나중에 테이블이 추가돼도 호출부를 고치지 않음.
 
@@ -487,29 +249,7 @@ public static string Flush()
 
 확률·천장 카운트·중복 마일리지를 클라이언트가 알면 조작 대상이 됨.
 난수 생성과 천장 판정 전부 Lambda에서 하고, 클라이언트는 결과만 받아 연출함.
-```csharp
-private static Result ResolvePull(
-    int charType,
-    List<CharacterRecord> characterRecords,
-    string aWeaponPoolTableID,
-    string bWeaponPoolTableID,
-    ref int weaponStack)
-{
-    bool isPityHit = weaponStack + 1 >= GachaRuleTable.Rule.WeaponPityMax;
-    if (charType != 0)
-    {
-        // ...
-    }
-    if (isPityHit || rand.NextDouble() < GachaRuleTable.Rule.AWeaponRate)
-    {
-        // ...
-    }
-    int bID = DrawWeapon(bWeaponPoolTableID);
-    weaponStack++;
-    return new Result { Type = "item", ID = bID, MileageAmount = 0 };
-}
-```
-[`GachaDraw.cs` L44-82 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/ServerFunctions/CharacterGachaFunction/GachaDraw.cs#L44-L82)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/ServerFunctions/CharacterGachaFunction/GachaDraw.cs#L44-L82
 
 천장 카운트는 유저 데이터에 저장되므로 앱을 껐다 켜도 유지되고, 클라이언트가 초기화할 수 없음.
 
@@ -517,49 +257,11 @@ private static Result ResolvePull(
 
 `suspect` / `error` / `success` 판별을 호출부마다 하면 분기를 빠뜨림.
 모든 BFunc 응답이 한 함수를 거치게 함.
-```csharp
-public static JsonData Parse(BackendReturnObject bro, string context = "BFunc")
-{
-    // ... 응답 없음 · 통신 실패 처리
-    var jsonData = bro.GetReturnValuetoJSON()["result"].ToString();
-    var innerJsonData = JsonMapper.ToObject(jsonData);
-    if (innerJsonData.ContainsKey("suspect"))
-    {
-        ErrorReporter.Report(EErrorCode.BFuncSuspect, context, innerJsonData["suspect"].ToString());
-        return null;
-    }
-    else if (innerJsonData.ContainsKey("error"))
-    {
-        ReportError(innerJsonData["error"], context);
-        return null;
-    }
-    // ... success 키가 없으면 ServerUnknown
-    var success = innerJsonData["success"];
-    WriteSuccessLog(success, context);
-    return success;
-}
-```
-[`BFuncResponseHandler.cs` L6-43 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/BFuncResponseHandler.cs#L6-L43)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/BFuncResponseHandler.cs#L21-L42
 
 `error`는 구형(문자열)과 신형(`{code, detail}`) 두 형태를 모두 받음.
 서버와 클라이언트의 배포 시점이 다르고 구버전 빌드가 스토어에 남아 있어서, 양쪽을 지원해야 했음.
-```csharp
-private static void ReportError(JsonData errorNode, string context)
-{
-    EErrorCode code = EErrorCode.BFuncServerError;
-    string detail = errorNode.ToString();
-
-    if (errorNode.IsObject && errorNode.ContainsKey("code")
-        && int.TryParse(errorNode["code"].ToString(), out int serverCode))
-    {
-        code = ErrorCodeMap.FromServerCode(serverCode);
-        detail = errorNode.ContainsKey("detail") ? errorNode["detail"].ToString() : string.Empty;
-    }
-
-    ErrorReporter.Report(code, context, detail);
-}
-```
-[`BFuncResponseHandler.cs` L71-90 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/BFuncResponseHandler.cs#L71-L90)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/BFuncResponseHandler.cs#L71-L90
 
 <sub>[↑ 목차](#toc)</sub>
 
@@ -572,56 +274,11 @@ private static void ReportError(JsonData errorNode, string context)
 **1. Page는 히스토리 리스트, Popup은 스택 + 큐**
 
 화면 전환은 `GoAsync` / `Back`으로 히스토리를 관리하고, 이전 화면은 비활성만 시켜 재생성 비용을 없앰.
-```csharp
-public async UniTask<T> GoAsync<T>(AssetID assetID, string query = "",
-    ELoadingType loadingType = ELoadingType.Background, bool isPrevActive = false) where T : PageBehaviour
-{
-    if (m_HistoryAssetIDs.Contains(assetID))
-        return null;
-    using (new LoadingScope(loadingType))
-    {
-        // ... 인스턴스 생성 · 쿼리 전달
-        await newPage.OnCreate();
-        // ...
-        await newPage.OnLoad();
-        if (PrevPage != null)
-        {
-            await UniTask.Yield();
-            await PrevPage.OnPause();
-            PrevPage.gameObject.SetActive(isPrevActive);
-        }
-        // ...
-    }
-    await newPage.OnTransitionStart();
-    await newPage.OnResume();
-    return (T)newPage;
-}
-```
-[`PageFactory.cs` L27-71 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/UI/Page/PageFactory.cs#L27-L71)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/UI/Page/PageFactory.cs#L48-L59
 
 팝업은 요청을 큐에 넣고 `OnUpdate`에서 한 프레임에 하나씩 생성함.
 같은 프레임에 팝업 3개가 요청돼도 순서대로 뜨고, 서로의 생성 타이밍이 겹치지 않음.
-```csharp
-public async UniTask OnUpdate()
-{
-    if (m_PararmQueue.Count == 0)
-    {
-        return;
-    }
-
-    await UniTask.Yield();
-
-    BasePopupParam pararm = m_PararmQueue.Dequeue();
-    PopupBehaviour popup = AddressableBundleManager.Instance.AssetInstantiate<PopupBehaviour>(pararm.GetAssetID(), m_PopupParent);
-    if (popup != null)
-    {
-        popup.SetParam(pararm);
-        popup.Show();
-        m_ActivePopups.Push(popup);
-    }
-}
-```
-[`PopupFactory.cs` L19-36 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/UI/Popup/PopupFactory.cs#L19-L36)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/UI/Popup/PopupFactory.cs#L19-L36
 
 **2. Page 생명주기를 6단계로 규격화**
 
@@ -630,67 +287,13 @@ public async UniTask OnUpdate()
 
 `OnEnable`에서 `Animator`를 꺼두고 전환 시점에만 켜는데,
 프리팹 생성 즉시 애니메이터가 1프레임 재생돼 화면이 깜빡이는 문제가 있었음.
-<details><summary>코드 펼치기 (27줄)</summary>
-
-```csharp
-private void OnEnable()
-{
-    if (m_Animator != null)
-    {
-        m_Animator.enabled = false;
-    }
-}
-public virtual UniTask OnCreate()
-{
-    return UniTask.CompletedTask;
-}
-public virtual UniTask OnLoad()
-{
-    return UniTask.CompletedTask;
-}
-public virtual async UniTask OnTransitionStart()
-{
-    if (m_Animator != null)
-    {
-        m_IsTransition = true;
-        m_Animator.enabled = true;
-        m_Animator.Update(0);
-        await m_Animator.WaitForCurAnimationEnd();
-        m_Animator.enabled = false;
-        m_IsTransition = false;
-    }
-}
-```
-
-</details>
-[`PageBehaviour.cs` L12-41 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/UI/Page/PageBehaviour.cs#L12-L41)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/UI/Page/PageBehaviour.cs#L12-L41
 
 **3. 화면 간 데이터 전달을 쿼리 문자열로**
 
 화면마다 전용 파라미터 클래스를 만들면 화면 수만큼 클래스가 늘어남.
 URL 쿼리 형식(`key=value&key2=value2`)을 리플렉션으로 필드에 주입함.
-```csharp
-public static void SetQuery(string query, Object obj)
-{
-    var parts = query.Split('&');
-    Type type = obj.GetType();
-    foreach (var s in parts)
-    {
-        var pair = s.Split('=');
-        FieldInfo field = type.GetField(pair[0], BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-        if (field != null)
-        {
-            var value = ConvertFieldValue(field.FieldType, pair[1]);
-            field.SetValue(obj, value);
-        }
-        else
-        {
-            HDebug.LogError($"Field '{pair[0]}' not found in type '{type.FullName}'");
-        }
-    }
-}
-```
-[`PageQuery.cs` L7-27 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/UI/Page/PageQuery.cs#L7-L27)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/UI/Page/PageQuery.cs#L7-L27
 
 `UIManager`에 인스펙터로 경로와 쿼리를 넣고 바로 진입하는 테스트 버튼을 둬서,
 특정 화면을 확인할 때 타이틀부터 거치지 않아도 됨 (에디터 전용).
@@ -708,78 +311,12 @@ public static void SetQuery(string query, Object obj)
 SystemPopupTemplate.ShowYesNoPopup(title, msg, onYes: () => LeaveDungeon());
 SystemPopupTemplate.ShowOKPopup(title, Localize.Get("COMMON_CURRENCY_SHORTAGE"));
 ```
-```csharp
-public static void ShowOKPopup(string title, string msg)
-{
-    var param = UIManager.Instance.PopupSystem.PushMessage<OKPopupParam>(SystemPopup.AssetID, msg);
-    param.SetTitle(title);
-}
-
-public static void ShowOKPopup(string title, string msg, Action onConfirm)
-{
-    var param = UIManager.Instance.PopupSystem.PushMessage<OKPopupParam>(SystemPopup.AssetID, msg);
-    param.SetTitle(title);
-    param.SetEvent(onConfirm);
-}
-
-public static void ShowYesNoPopup(string title, string msg, Action onYes, Action onNo = null)
-{
-    var param = UIManager.Instance.PopupSystem.PushMessage<YesNoPopupPararm>(SystemPopup.AssetID, msg);
-    param.SetTitle(title);
-    param.SetEvents(onYes, onNo);
-}
-```
-[`SystemPopupTemplate.cs` L34-52 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/SystemPopupTemplate.cs#L34-L52)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/SystemPopupTemplate.cs#L34-L52
 
 **버튼 구성을 타입으로 강제**
 
 `CommonMessagePopupPararm`이 `GetOption()`을 추상으로 선언해, 파생 클래스가 버튼 구성을 반드시 밝히게 함.
-<details><summary>코드 펼치기 (39줄)</summary>
-
-```csharp
-public abstract class CommonMessagePopupPararm : BasePopupParam
-{
-    public enum EMessageOption
-    {
-        Ok,
-        YesNo,
-    }
-    private string m_Title;
-    public void SetTitle(string title)
-    {
-        m_Title = title;
-    }
-    public virtual void OK()
-    {
-    }
-    public virtual void Yes()
-    {
-    }
-    public virtual void No()
-    {
-    }
-    public virtual string GetOKString()
-    {
-        return "";
-    }
-    public virtual string GetYesString()
-    {
-        return "";
-    }
-    public virtual string GetNoString()
-    {
-        return "";
-    }
-    public string GetTitle()
-    {
-        return m_Title;
-    }
-    public abstract EMessageOption GetOption();
-}
-```
-
-</details>
-[`PopupParam.cs` L30-82 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/UI/Popup/PopupParam.cs#L30-L82)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/UI/Popup/PopupParam.cs#L30-L82
 
 팝업은 그 값을 그대로 `UIMultiView`의 View 이름으로 써서 확인형/선택형 레이아웃을 전환함.
 앞서 만든 레이아웃 전환 기능을 그대로 재사용하므로, 버튼 배치가 다른 팝업에 프리팹을 더 만들지 않아도 됨.
@@ -828,55 +365,14 @@ UI가 데이터를 직접 들고 있으면 같은 값을 여러 화면이 각자
 
 `ContentsManager`가 모든 Contents를 타입으로 보관하고 `OnUpdate`를 돌림.
 Contents는 MonoBehaviour가 아니라서 씬·화면과 수명이 분리되고, 화면이 닫혀도 데이터가 유지됨.
-<details><summary>코드 펼치기 (35줄)</summary>
-
-```csharp
-public interface IManagableContents
-{
-    public void Initialize();
-    public void UnInitialize();
-    public void OnUpdate(float deltaTime);
-}
-public class ContentsManager : SingletonMonoBehaviour<ContentsManager>
-{
-    private Dictionary<Type, IManagableContents> m_Contents = new();
-    private void Update()
-    {
-        OnUpdate(Time.deltaTime);
-    }
-    public void UnInitialize()
-    {
-        foreach (IManagableContents contents in m_Contents.Values)
-        {
-            contents.UnInitialize();
-        }
-        m_Contents.Clear();
-    }
-    public void AddContents<T>() where T : IManagableContents, new()
-    {
-        T contents = new T();
-        m_Contents.Add(typeof(T), contents);
-        contents.Initialize();
-    }
-    public Type Get<Type>() where Type : class, IManagableContents
-    {
-        if (m_Contents.TryGetValue(typeof(Type), out var outContents))
-        {
-            return outContents as Type;
-        }
-        return null;
-    }
-```
-
-</details>
-[`ContentsManager.cs` L10-51 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/Manager/ContentsManager.cs#L10-L51)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/Manager/ContentsManager.cs#L10-L51
 
 **등록·해제를 화면 생명주기에 맞춤**
 
 Page가 `OnCreate`에서 구독하고 `OnFinish`에서 해제함.
 `OnEnable`/`OnDisable`이 아니라 생성·소멸 시점에 거는 이유는,
 다른 화면에 가려져 비활성인 동안에도 데이터 변경을 받아둬야 다시 돌아왔을 때 최신 상태이기 때문.
-[`Pages_Achievement.cs` L21-48 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Achievement/Pages_Achievement.cs#L21-L48)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Achievement/Pages_Achievement.cs#L21-L48
 
 ```csharp
 public class Pages_Achievement : PageBehaviour, GlobalEvent<AchievementContentsParam>.IEventHandler
@@ -931,41 +427,12 @@ Contents가 값이 바뀐 사실을 알려야 하는 대상은 UI만이 아님.
 | `BattleController` | 전투 시작, 스킬 실행, 재도전 | 전투 진행 |
 | `TownCharacter`, `MoveCharacter` | 마을 이벤트 | 캐릭터 이동·연출 |
 
-```csharp
-public void OnEvent(TownContentsPararm parameter)
-{
-    switch (parameter.Type)
-    {
-        case TownContentsPararm.EType.StartDialogue:
-            if (parameter.FocusTarget != null)
-            {
-                // ...
-            }
-            break;
-        case TownContentsPararm.EType.FinishDialogue:
-            m_VirtualCamera.Follow = m_CharacterTr;
-            break;
-    }
-}
-```
-[`TownCamera.cs` L22-42 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Town/TownCamera.cs#L22-L42)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Town/TownCamera.cs#L22-L42
 
 **1. 제네릭 하나로 모든 콘텐츠가 재사용**
 
 `GlobalEvent<T>`가 등록·해제·전송을 담당하고, 각 Contents가 자기 파라미터 타입으로 인스턴스를 가짐.
-```csharp
-public class GlobalEvent<T> where T : struct
-{
-    // ... IEventHandler / IManagableHandler 인터페이스
-    private List<IEventHandler> m_EventHandlers = new();
-    private Queue<T> m_EventQueue = new();
-
-    public void Send(T parameter)
-    {
-        m_EventQueue.Enqueue(parameter);
-    }
-```
-[`GlobalEvent.cs` L9-45 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Shared/GlobalEvent.cs#L9-L45)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Shared/GlobalEvent.cs#L29-L45
 
 `where T : struct` 제약으로 파라미터가 값 타입임을 보장해, 전송 후 발신자가 내용을 바꿀 수 없게 함.
 
@@ -978,21 +445,7 @@ public class GlobalEvent<T> where T : struct
 
 수신자가 파괴됐는데 해제를 빠뜨리면 다음 이벤트에서 예외가 남.
 역순 순회로 발견 즉시 제거함 (순회 중 제거해도 인덱스가 밀리지 않음).
-```csharp
-public void OnUpdate()
-{
-    int count = m_EventQueue.Count;
-    for (int n = 0; n < count; n++)
-    {
-        T param = m_EventQueue.Dequeue();
-        for (int i = m_EventHandlers.Count - 1; i >= 0; i--)
-        {
-            // ...
-        }
-    }
-}
-```
-[`GlobalEvent.cs` L47-71 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Shared/GlobalEvent.cs#L47-L71)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Shared/GlobalEvent.cs#L47-L71
 
 <sub>[↑ 목차](#toc)</sub>
 
@@ -1030,14 +483,7 @@ Addressables 빌드가 실패했는데 AAB만 올라가면 리소스와 앱 버�
 **3. 버전 증가를 빌드 스크립트에서 처리**
 
 `patch / minor / major / none`을 인자로 받아 `bundleVersion`을 올림.
-```csharp
-public static void Build()
-{
-    try
-    {
-        // ...
-```
-[`CIBuild.cs` L12-60 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Editor/CIBuild.cs#L12-L60)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Editor/CIBuild.cs#L12-L60
 
 키스토어 정보도 인자로 받으므로 저장소에 서명 정보가 남지 않음 (Actions Secrets 사용).
 
@@ -1057,29 +503,7 @@ if (settings != null)
 **5. 실패 시 종료 코드 반환**
 
 `EditorApplication.Exit(1)`로 CI가 실패를 인지하게 함.
-```csharp
-        AddressableAssetSettings.CleanPlayerContent(null);
-        AddressablesPlayerBuildResult result;
-        AddressableAssetSettings.BuildPlayerContent(out result);
-        if (!string.IsNullOrEmpty(result.Error))
-        {
-            Debug.LogError($"[Addressable] Build failed: {result.Error}");
-            EditorApplication.Exit(1);
-        }
-        else
-        {
-            Debug.Log($"[Addressable] Build succeeded. Duration: {result.Duration:F1}s");
-            EditorApplication.Exit(0);
-        }
-    }
-    catch (Exception e)
-    {
-        Debug.LogError($"[Addressable] Exception: {e}");
-        EditorApplication.Exit(1);
-    }
-}
-```
-[`AddressableAutomation.cs` L36-57 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Editor/AddressableAutomation.cs#L36-L57)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Editor/AddressableAutomation.cs#L36-L57
 
 이걸 넣기 전에는 Unity 배치 모드가 에러 로그만 남기고 0으로 끝나서, 실패한 빌드가 업로드되는 일이 있었음.
 
@@ -1097,27 +521,7 @@ if (settings != null)
 **1. 생명주기별로 인터페이스를 나눔**
 
 필요한 계약만 갖도록 4종으로 분리함. 핸들러는 자기에게 해당하는 것만 구현함.
-```csharp
-public interface IEffectHandler
-{
-    public void Execute(EffectEntry effect);
-}
-public interface ITargetEffectHandler
-{
-    public void Execute(EffectEntry effect, EffectContext context);
-}
-public interface IStatusEffectHandler
-{
-    public void OnApply(EffectInstance instance);
-    public void OnRemove(EffectInstance instance);
-}
-public interface IDotEffectHandler
-{
-    public bool IsSharedStack { get; }
-    public float CalcDotDamage(EffectEntry effect, EffectContext context, int stackCount);
-}
-```
-[`IEffectHandler.cs` L1-26 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Effect/Handler/IEffectHandler.cs#L1-L26)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Effect/Handler/IEffectHandler.cs#L1-L26
 
 | 인터페이스 | 계약 | 해당 효과 |
 |---|---|---|
@@ -1129,63 +533,17 @@ public interface IDotEffectHandler
 지속·도트 효과의 **등록·갱신·중첩은 핸들러가 아니라 대상 유닛이 한 곳에서 처리함**.
 핸들러는 "처음 붙을 때와 떨어질 때 할 일", "도트 피해 공식"만 가지므로,
 중첩 규칙을 바꿔도 핸들러를 고치지 않음.
-```csharp
-public static void Execute(EffectEntry effect, EffectContext context)
-{
-    if (m_TargetHandler.TryGetValue(effect.EffectType, out var targetHandler))
-        targetHandler.Execute(effect, context);
-    else if (m_StatusHandler.ContainsKey(effect.EffectType) || m_DotHandler.ContainsKey(effect.EffectType))
-        context.Target.ApplyEffect(context, effect);
-}
-```
-[`EffectExecutor.cs` L47-53 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Effect/EffectExecutor.cs#L47-L53)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Effect/EffectExecutor.cs#L47-L53
 
 **2. 스탯 버프 핸들러를 enum에서 자동 등록**
 
 버프·디버프는 대상 스탯만 다르고 처리가 같음. 13종을 각각 등록하면 스탯이 늘 때마다 등록도 늘어남.
 `EffectType`을 순회하면서 스탯 매핑이 있는 것만 같은 핸들러 인스턴스에 연결함.
-```csharp
-private static Dictionary<EffectType, IStatusEffectHandler> CreateStatusHandlers()
-{
-    var dic = new Dictionary<EffectType, IStatusEffectHandler>
-    {
-        {EffectType.Stun, new StunHandler()},
-    };
-
-    var statBuffHandler = new StatBuffHandler();
-    foreach (EffectType type in System.Enum.GetValues(typeof(EffectType)))
-    {
-        if (type.TryGetStatType(out _))
-            dic[type] = statBuffHandler;
-    }
-
-    return dic;
-}
-```
-[`EffectExecutor.cs` L24-39 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Effect/EffectExecutor.cs#L24-L39)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Effect/EffectExecutor.cs#L24-L39
 
 `EffectTypeExtension`의 `STAT_MAP`에 한 줄만 추가하면 새 버프가 자동으로 동작함.
 디버프 부호도 `IsDebuff()` 한 곳에서 결정되므로 핸들러는 부호를 신경쓰지 않음.
-```csharp
-private static readonly Dictionary<EffectType, EBonusStatType> STAT_MAP = new()
-{
-    { EffectType.Buff_ATKPercent, EBonusStatType.ATKPercent },
-    { EffectType.Buff_ATKFlat, EBonusStatType.ATKFlat },
-    { EffectType.Buff_DEFPercent, EBonusStatType.DEFPercent },
-    { EffectType.Buff_DEFFlat, EBonusStatType.DEFFlat },
-    { EffectType.Buff_SpeedFlat, EBonusStatType.SpeedFlat },
-    { EffectType.Buff_CRITRate, EBonusStatType.CRITRate },
-    { EffectType.Buff_StunResistRate, EBonusStatType.StunResistRate },
-
-    { EffectType.Debuff_ATKPercent, EBonusStatType.ATKPercent },
-    { EffectType.Debuff_ATKFlat, EBonusStatType.ATKFlat },
-    { EffectType.Debuff_DEFPercent, EBonusStatType.DEFPercent },
-    { EffectType.Debuff_DEFFlat, EBonusStatType.DEFFlat },
-    { EffectType.Debuff_SpeedFlat, EBonusStatType.SpeedFlat },
-    { EffectType.Debuff_CRITRate, EBonusStatType.CRITRate },
-};
-```
-[`EffectTypeExtension.cs` L8-24 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Shared/Enums/EffectTypeExtension.cs#L8-L24)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Shared/Enums/EffectTypeExtension.cs#L8-L24
 
 **3. 지속 턴과 중첩을 별도 필드로**
 
@@ -1207,27 +565,7 @@ public class EffectEntry
 
 같은 효과가 다시 걸리면 `EffectInstance.Apply()`가 규칙대로 합침.
 지속 턴은 새 값과 남은 턴 중 긴 쪽을 유지하고, 중첩은 상한에서 멈추되 이미 상한보다 많으면 줄이지 않음.
-```csharp
-public bool Apply(EffectEntry applied)
-{
-    if (applied.Duration > 0)
-        RemainingTurns = Mathf.Max(RemainingTurns, applied.Duration);
-
-    if (applied.Stack == 0)
-        return false;
-
-    int next = StackCount + applied.Stack;
-    if (applied.MaxStack > 0)
-        next = Mathf.Min(next, applied.MaxStack);
-
-    if (next <= StackCount)
-        return false;
-
-    StackCount = next;
-    return true;
-}
-```
-[`EffectInstance.cs` L39-62 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Effect/EffectInstance.cs#L39-L62)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Effect/EffectInstance.cs#L39-L62
 
 만료는 "지속형은 남은 턴 0, 중첩형은 중첩 0"이고, 둘 다 0인 효과는 전투가 끝날 때까지 유지됨.
 효과 데이터는 `EffectTable`(엑셀 → JSON → Addressables)에서 오고,
@@ -1245,47 +583,11 @@ public bool Apply(EffectEntry applied)
 | 그 외 중첩형 (출혈) | 종류 + 시전자 ID | 시전자별 하나 |
 | 그 외 (스탯 버프·디버프) | 출처(스킬·패시브·세트) + 효과 ID | 출처별 하나 |
 
-```csharp
-private static string GetInstanceKey(EffectContext context, EffectEntry effect)
-{
-    var type = effect.EffectType;
-    if (type == EffectType.Stun || type == EffectType.Buff_StunResistRate
-        || EffectExecutor.IsSharedStack(type))
-        return type.ToString();
-
-    if (effect.Stack > 0)
-    {
-        var caster = context.Caster as DungeonUnit;
-        return $"{type}|{(caster != null ? caster.ID : string.Empty)}";
-    }
-
-    return $"{context.Source}|{effect.EffectID}";
-```
-[`DungeonUnit.cs` L297-314 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dungeon/DungeonUnit.cs#L297-L314)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dungeon/DungeonUnit.cs#L297-L314
 
 스탯 보정의 `Source`를 효과 인스턴스로 두므로, 효과가 끝나면 그 인스턴스가 붙인 보정만 정확히 빠짐.
 `OnApply`는 새 인스턴스가 생길 때만 불리고, 합쳐질 때는 지속·중첩만 갱신됨.
-```csharp
-public void ApplyEffect(EffectContext context, EffectEntry effect)
-{
-    if (effect.EffectType == EffectType.Stun && IsStun)
-        return;
-    if (IsResisted(effect.EffectType))
-        return;
-    string key = GetInstanceKey(context, effect);
-    var instance = FindEffect(key);
-    if (instance != null)
-    {
-        // ...
-    }
-    else
-    {
-        // ...
-    }
-    ContentsManager.Instance.Get<DungeonContents>().HudValueUpdated?.Invoke(this);
-}
-```
-[`DungeonUnit.cs` L267-295 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dungeon/DungeonUnit.cs#L267-L295)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dungeon/DungeonUnit.cs#L267-L295
 
 **5. 도트는 피해 공식에 따라 중첩 방식이 다름**
 
@@ -1296,61 +598,17 @@ public void ApplyEffect(EffectContext context, EffectEntry effect)
 
 피해가 시전자에 따라 달라지면 시전자별로 따로 쌓아야 하고, 시전자와 무관하면 하나로 합쳐야 함.
 핸들러의 `IsSharedStack` 하나로 키 규칙이 결정되므로, 새 도트를 추가할 때 중첩 방식은 플래그 하나로 끝남.
-```csharp
-public class BlightHandler : IDotEffectHandler
-{
-    public bool IsSharedStack { get { return true; } }
-
-    public float CalcDotDamage(EffectEntry effect, EffectContext context, int stackCount)
-    {
-        return stackCount * effect.Value * context.Target.GetMaxHp();
-    }
-}
-```
-[`BlightHandler.cs` L1-10 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Effect/Handler/BlightHandler.cs#L1-L10)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Effect/Handler/BlightHandler.cs#L1-L10
 
 공유 중첩에서는 중첩을 끌어올린 효과와 시전자로 출처를 교체함(`SetSource`). 피해와 기여도가 그 시전자를 따라감.
 도트가 터질 때는 가장 먼저 부여된 인스턴스의 시전자 기준으로 피해를 주고 그 인스턴스의 중첩을 소모함.
-```csharp
-public async UniTask TriggerDot(EffectType type)
-{
-    var instance = FindFirstEffect(type);
-    if (instance == null)
-        return;
-
-    float damage = EffectExecutor.CalcDotDamage(instance.Effect, instance.Context, GetTotalStack(type));
-    instance.Context.Target.TakeDamage(damage, attacker: instance.Context.Caster);
-    instance.Context.Target.PlayHit();
-    await UniTask.WaitForSeconds(1);
-
-    instance.ConsumeStack();
-    if (instance.IsExpired)
-        RemoveEffect(instance);
-
-    ContentsManager.Instance.Get<DungeonContents>().HudValueUpdated?.Invoke(this);
-```
-[`DungeonUnit.cs` L387-406 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dungeon/DungeonUnit.cs#L387-L406)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dungeon/DungeonUnit.cs#L387-L406
 
 **6. 저항 굴림을 부여 시점 한 곳에 둠**
 
 기절·출혈·중독은 저항 스탯의 영향을 받음. 각 핸들러가 저항을 검사하면 3곳에 같은 코드가 생김.
 효과가 실제로 붙는 `ApplyEffect()`의 첫 단계에서만 굴림.
-```csharp
-private bool IsResisted(EffectType type)
-{
-    if (!type.TryGetResistType(out var resistType))
-        return false;
-
-    float resistRate = State.GetStatByType(resistType).ResultValue;
-    if (!ResistRule.IsResisted(type, resistRate, RandomSource))
-        return false;
-
-    HDebug.Log($"{Name} resisted {type}. rate: {resistRate}");
-    ContentsManager.Instance.Get<DungeonContents>().HudResisted?.Invoke(this, type);
-    return true;
-}
-```
-[`DungeonUnit.cs` L345-358 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dungeon/DungeonUnit.cs#L345-L358)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dungeon/DungeonUnit.cs#L345-L358
 
 `RESIST_MAP`에 없는 타입은 저항 대상이 아니므로 항상 통과함.
 굴림 자체는 `ResistRule`로 분리해 테스트로 검증함 ([테스트 가능한 전투 규칙](#battle-test) 참고).
@@ -1366,17 +624,7 @@ private bool IsResisted(EffectType type)
 
 `Flat → Percent → FixedFlat → FixedPercent` 순서를 `EStatValueType` 선언 순서가 그대로 결정함.
 모디파이어는 추가 시점에 `CaculateOrder` 오름차순 위치로 삽입되므로, 붙은 순서와 무관하게 결과가 같음.
-```csharp
-protected override void InsertModifier(StatModifier mod)
-{
-    int index = m_StatModifiers.Count;
-    while (index > 0 && m_StatModifiers[index - 1].CaculateOrder > mod.CaculateOrder)
-        index--;
-
-    m_StatModifiers.Insert(index, mod);
-}
-```
-[`FlatStat.cs` L7-18 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Character/Stat/FlatStat.cs#L7-L18)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Character/Stat/FlatStat.cs#L7-L18
 
 같은 order끼리는 삽입 순서를 유지해야 `FixedPercent` 곱 순서가 흔들리지 않으므로,
 `>` 비교로 멈춰서 안정 삽입(stable insert)이 되게 함.
@@ -1385,21 +633,7 @@ protected override void InsertModifier(StatModifier mod)
 
 연속된 `Percent`는 각각 곱하는 게 아니라 합산 후 한 번만 곱해야 함(+10%, +20% → ×1.3).
 구간이 끊기는 지점에서 누적합을 적용함.
-```csharp
-private float Caculate(Predicate<StatModifier> exclude)
-{
-    float resultValue = m_BaseValue;
-    float percentAddSum = 0;
-    for (int i = 0; i < m_StatModifiers.Count; i++)
-    {
-        // ...
-    }
-    if (percentAddSum != 0)
-        resultValue *= (1 + percentAddSum);
-    return resultValue;
-}
-```
-[`FlatStat.cs` L35-73 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Character/Stat/FlatStat.cs#L35-L73)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Character/Stat/FlatStat.cs#L35-L73
 
 **3. 기여도를 역산으로 구함**
 
@@ -1408,13 +642,7 @@ private float Caculate(Predicate<StatModifier> exclude)
 
 해당 모디파이어를 **뺀 상태로 다시 계산**해서 차이를 구하는 방식으로 해결함.
 계산식이 아무리 복잡해져도 기여도 산출은 그대로 동작함.
-```csharp
-public float GetContribution(Predicate<StatModifier> match)
-{
-    return CaculateValueRaw() - CaculateValueWithout(match);
-}
-```
-[`Stat.cs` L91-94 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Character/Stat/Stat.cs#L91-L94)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Character/Stat/Stat.cs#L91-L94
 
 제외 계산에서도 `Percent` 구간이 끊기는 지점을 놓치지 않도록,
 다음 유효 항목을 미리 확인하는 `HasNextPercent()`를 둠.
@@ -1466,74 +694,15 @@ public bool RemoveAllModifiersFromSource(object source)
 
 `UnityEngine.Random`을 직접 부르면 결과를 고정할 수 없음.
 `IRandomSource`를 두고, 런타임은 `UnityRandomSource`, 테스트는 값을 지정하는 `FixedRandomSource`를 씀.
-```csharp
-public interface IRandomSource
-{
-    public int Range(int minInclusive, int maxExclusive);
-
-    public float Value();
-}
-```
-[`IRandomSource.cs` L1-12 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Core/Utilities/IRandomSource.cs#L1-L12)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Core/Utilities/IRandomSource.cs#L1-L12
 
 `FixedRandomSource`는 큐에 값을 넣어두면 순서대로 돌려주고, 호출 횟수도 셈.
 "저항에 성공하면 난수를 한 번만 굴리는가"처럼 굴림 횟수까지 검증할 수 있음.
-<details><summary>코드 펼치기 (36줄)</summary>
-
-```csharp
-public class FixedRandomSource : IRandomSource
-{
-    public float FixedValue;
-    public int FixedRange;
-    public int ValueCallCount { get; private set; }
-    public int RangeCallCount { get; private set; }
-    private readonly Queue<float> m_ValueQueue = new();
-    private readonly Queue<int> m_RangeQueue = new();
-    public FixedRandomSource(float fixedValue = 0f, int fixedRange = 0)
-    {
-        FixedValue = fixedValue;
-        FixedRange = fixedRange;
-    }
-    public FixedRandomSource EnqueueValues(params float[] values)
-    {
-        foreach (var v in values)
-            m_ValueQueue.Enqueue(v);
-        return this;
-    }
-    public FixedRandomSource EnqueueRanges(params int[] values)
-    {
-        foreach (var v in values)
-            m_RangeQueue.Enqueue(v);
-        return this;
-    }
-    public int Range(int minInclusive, int maxExclusive)
-    {
-        RangeCallCount++;
-        return m_RangeQueue.Count > 0 ? m_RangeQueue.Dequeue() : FixedRange;
-    }
-    public float Value()
-    {
-        ValueCallCount++;
-        return m_ValueQueue.Count > 0 ? m_ValueQueue.Dequeue() : FixedValue;
-    }
-}
-```
-
-</details>
-[`FixedRandomSource.cs` L7-51 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Tests/EditMode/Fakes/FixedRandomSource.cs#L7-L51)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Tests/EditMode/Fakes/FixedRandomSource.cs#L7-L51
 
 `Random.value`가 1.0을 포함하기 때문에 `roll < rate` 비교만으로는 저항 100%가 뚫림.
 이 경계를 테스트로 고정해서, 나중에 비교식을 정리하다 면역이 깨지는 일을 막음.
-```csharp
-[Test]
-public void IsResisted_AtFullRate_IsImmuneEvenWhenRollIsMaximum()
-{
-    var random = new FixedRandomSource(fixedValue: 1f);
-
-    Assert.IsTrue(ResistRule.IsResisted(EffectType.Stun, 1f, random));
-}
-```
-[`ResistRuleTests.cs` L33-43 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Tests/EditMode/ResistRuleTests.cs#L33-L43)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Tests/EditMode/ResistRuleTests.cs#L33-L43
 
 **3. 정렬 중 난수 재굴림 차단**
 
@@ -1542,62 +711,14 @@ public void IsResisted_AtFullRate_IsImmuneEvenWhenRollIsMaximum()
 정렬 결과가 매번 달라지고 경우에 따라 비교 일관성이 깨짐.
 
 그래서 정렬 전에 **한 번만 굴려 고정**하고 그 값으로 비교함.
-<details><summary>코드 펼치기 (27줄)</summary>
-
-```csharp
-    public static void Sort<T>(List<T> order) where T : IBattleUnit
-    {
-        var speeds = new Dictionary<T, float>(order.Count);
-        var originalIndex = new Dictionary<T, int>(order.Count);
-        for (int i = 0; i < order.Count; i++)
-        {
-            speeds[order[i]] = order[i].GetResultSpeed();
-            originalIndex[order[i]] = i;
-        }
-        order.Sort((a, b) => Compare(a, b, speeds, originalIndex));
-    }
-    private static int Compare<T>(T a, T b,
-        IReadOnlyDictionary<T, float> speeds,
-        IReadOnlyDictionary<T, int> originalIndex) where T : IBattleUnit
-    {
-        //speed가 제일 높은 값 우선
-        int speedComparison = speeds[b].CompareTo(speeds[a]);
-        if (speedComparison != 0)
-            return speedComparison;
-        //아군과 적이 같은 speed일때 아군 우선
-        int typeComparison = b.IsAlly.CompareTo(a.IsAlly);
-        if (typeComparison != 0)
-            return typeComparison;
-        //인덱스가 제일 낮은 값 우선
-        return originalIndex[a].CompareTo(originalIndex[b]);
-    }
-}
-```
-
-</details>
-[`TurnOrderRule.cs` L9-44 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dungeon/Battle/Rules/TurnOrderRule.cs#L9-L44)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dungeon/Battle/Rules/TurnOrderRule.cs#L9-L44
 
 동점은 `아군 우선 → 원래 인덱스 순`으로 완전 순서를 만들어, 저장·복원 후에도 같은 순서가 나옴.
 
 **4. 테스트로 밸런싱 위험을 문서화**
 
 통과·실패만이 아니라 **현재 공식이 가진 한계**도 테스트로 남김.
-```csharp
-[Test]
-public void CalcDamage_CanReachZeroWithExtremeDefense()
-{
-    Assert.AreEqual(0, DamageRule.CalcDamage(100f, 100000f, ignoreDFS: false));
-}
-
-[Test]
-public void CalcDamage_WithNegativeHundredDefense_IsNotMeaningful()
-{
-    int result = DamageRule.CalcDamage(100f, -100f, ignoreDFS: false);
-
-    Assert.AreNotEqual(100, result, "0 나눗셈 구간이라 원본 데미지가 보존되지 않는다");
-}
-```
-[`DamageRuleTests.cs` L38-59 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Tests/EditMode/DamageRuleTests.cs#L38-L59)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Tests/EditMode/DamageRuleTests.cs#L38-L59
 
 방어 감소 디버프를 기획할 때 "방어가 -100까지 내려가면 공식이 깨진다"는 사실이 코드 옆에 남아 있음.
 나중에 최소 데미지를 도입하면 이 테스트가 실패하므로, 규칙이 바뀐 것을 의도적으로 갱신하게 됨.
@@ -1618,95 +739,22 @@ EditMode 테스트 18개 파일, 약 350 케이스.
 **1. 복원에 필요한 최소 상태만 저장**
 
 `DungeonProgress`가 진행 정보를, `BattleProgress`가 전투 상태를 나눠 보관함.
-```csharp
-public EDungeonState StageType;
-[JsonConverter(typeof(DungeonSOConverter))]
-public DungeonSO DungeonData;
-public int DifficultyPhase;
-public string LastNodeID;
-public int RandomMapSeed;
-public int RandomMapIndex;
-public int TerrainIndex;
-public BattleProgress Battle = new();
-[JsonProperty(ItemConverterType = typeof(CardSOConverter))]
-public List<CardSO> ActiveCards = new();
-public List<string> ClearedNodeIDs = new();
-public string ContentID;
-public int Floor;
-public int Score;
-```
-[`DungeonProgress.cs` L56-70 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dungeon/DungeonProgress.cs#L56-L70)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dungeon/DungeonProgress.cs#L56-L70
 
 맵은 통째로 저장하지 않고 **시드만** 저장함. 같은 시드로 다시 생성하면 같은 맵이 나옴.
-```csharp
-public static RuntimeMapTree Generate(RandomMapConfig config, int seed)
-{
-    var rng = new System.Random(seed);
-    var tree = new RuntimeMapTree();
-    float spacing = GlobalVariable.DUNGEON_MAP_NODE_SPACING;
-    // 1. Layer별 노드 생성
-    var layers = new List<List<Node>>(config.Layers.Count);
-    for (int c = 0; c < config.Layers.Count; c++)
-    {
-        var layerCfg = config.Layers[c];
-        int nodeCount = rng.Next(layerCfg.MinNodeCount, layerCfg.MaxNodeCount + 1);
-        var layerNodes = new List<Node>(nodeCount);
-        for (int r = 0; r < nodeCount; r++)
-        {
-            var picked = PickNodeType(layerCfg, rng);
-            var nodeType = RandomNodeTypeToStageNodeType(picked);
-            // 중앙 기준 row 좌표: r번째 노드 → (r - (N-1)/2) * spacing
-            float rowOffset = (r - (nodeCount - 1) / 2f) * spacing;
-            var node = tree.CreateNode(nodeType, new Vector2(c * spacing, rowOffset), MakeGuid(seed, r, c));
-            if (node is EnemyStageNode enemyNode)
-```
-[`RandomMapGenerator.cs` L8-30 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dungeon/RandomMapGenerator.cs#L8-L30)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dungeon/RandomMapGenerator.cs#L8-L30
 
 노드 GUID도 `{seed}_{row}_{col}` 로 생성하므로, 재생성해도 클리어 기록이 그대로 대응됨.
 
 미궁처럼 맵을 연달아 생성하는 콘텐츠는 `시드 + 맵 순번`으로 다음 맵을 만듦.
 정수 두 개만 저장하면 몇 번째 맵이든 같은 형태로 다시 만들 수 있음.
-```csharp
-public void AdvanceRandomMap()
-{
-    RandomMapIndex++;
-    GenerateRuntimeTree();
-    LastNodeID = RuntimeTree.GetFirstNode().GUID;
-    StageType = EDungeonState.Map;
-    ClearedNodeIDs.Clear();
-}
-
-private void GenerateRuntimeTree()
-{
-    RuntimeTree = RandomMapGenerator.Generate(DungeonData.RandomMapConfig, RandomMapSeed + RandomMapIndex);
-}
-```
-[`DungeonProgress.cs` L114-126 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dungeon/DungeonProgress.cs#L114-L126)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dungeon/DungeonProgress.cs#L114-L126
 
 **2. 효과는 남은 턴·중첩·시전자까지 복원**
 
 버프가 3턴 남았으면 3턴으로, 출혈이 4중첩이면 4중첩으로 돌아와야 함.
 효과마다 아래 값을 기록함.
-```csharp
-[System.Serializable]
-public class EffectRecord
-{
-    public string EffectID;
-    public string CasterID;
-    public string Source;
-    public int StackCount;
-    public int RemainingTurns;
-    public float ScalingValue;
-    public EffectRecord()
-    {
-    }
-    public EffectRecord(string effectID, EffectInstance instance)
-    {
-        // ...
-    }
-}
-```
-[`BattleProgress.cs` L6-30 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dungeon/Battle/BattleProgress.cs#L6-L30)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dungeon/Battle/BattleProgress.cs#L6-L30
 
 | 기록 | 필요한 이유 |
 |---|---|
@@ -1717,113 +765,20 @@ public class EffectRecord
 
 복원할 때는 부여 경로(`ApplyEffect`)를 거치지 않고 기록값을 그대로 넣음.
 부여 경로를 타면 **저항 굴림을 다시 하고 중첩 상한을 다시 적용**해서 저장 전과 결과가 달라짐.
-```csharp
-public void RestoreEffects(List<EffectRecord> records, bool isStun, int stunResistTier,
-    Dictionary<string, DungeonUnit> unitDic)
-{
-    foreach (var instance in m_Effects)
-    {
-        // ...
-    }
-    m_Effects.Clear();
-    foreach (var record in records)
-    {
-        // ...
-    }
-    IsStun = isStun;
-    StunResistTier = stunResistTier;
-}
-```
-[`DungeonUnit.cs` L122-159 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dungeon/DungeonUnit.cs#L122-L159)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dungeon/DungeonUnit.cs#L122-L159
 
 스탯 보정은 중첩 수와 무관하게 인스턴스당 한 번만 붙임.
 
 시전자를 ID로 찾아야 하므로, **모든 유닛 생성이 끝난 뒤 별도 패스로** 복원함.
 이미 사망한 유닛이나 아직 나오지 않은 예비 적이 시전자일 수 있어서 이들도 조회 대상에 넣고,
 시전자를 찾지 못하면 대상 자신을 시전자로 둠.
-<details><summary>코드 펼치기 (32줄)</summary>
-
-```csharp
-private void RestoreEffects()
-{
-    var unitDic = new Dictionary<string, DungeonUnit>();
-    AddToUnitDic(unitDic, m_Allies);
-    AddToUnitDic(unitDic, m_DeadAllies);
-    AddToUnitDic(unitDic, m_Enemies);
-    AddToUnitDic(unitDic, m_DeadEnemies);
-    if (m_ReserveEnemies != null)
-    {
-        foreach (var unit in m_ReserveEnemies)
-            unitDic[unit.ID] = unit;
-    }
-    var battle = m_Contents.DungeonProgress.Battle;
-    RestoreEffectsTo(battle.AllyRecords, unitDic);
-    RestoreEffectsTo(battle.DeadAllyRecords, unitDic);
-    RestoreEffectsTo(battle.EnemyRecords, unitDic);
-    RestoreEffectsTo(battle.DeadEnemyRecords, unitDic);
-}
-private void AddToUnitDic(Dictionary<string, DungeonUnit> unitDic, List<DungeonUnit> units)
-{
-    foreach (var unit in units)
-        unitDic[unit.ID] = unit;
-}
-private void RestoreEffectsTo(List<DungeonCharacterRecord> records, Dictionary<string, DungeonUnit> unitDic)
-{
-    foreach (var record in records)
-    {
-        if (!unitDic.TryGetValue(record.ID, out var unit))
-            continue;
-        unit.RestoreEffects(record.Effects, record.IsStun, record.StunResistTier, unitDic);
-    }
-}
-```
-
-</details>
-[`BattleController.cs` L362-401 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dungeon/Battle/BattleController.cs#L362-L401)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dungeon/Battle/BattleController.cs#L362-L401
 
 **3. 저장 시점을 턴 시작으로 고정**
 
 턴 도중에 저장하면 스킬 연출 중간 상태가 남아 복원이 애매해짐.
 행동 순서를 정한 직후, 스킬 실행 전에만 기록함.
-<details><summary>코드 펼치기 (32줄)</summary>
-
-```csharp
-private async UniTask NextAction()
-{
-    EndTurn();
-    if (!DequeueOrder())
-    {
-        m_Contents.DungeonProgress.Battle.SetPriorityOrder(new List<DungeonUnit>());
-        m_Contents.Send(new DungeonContentsParam(DungeonContentsParam.EType.NextAction));
-        await UniTask.WaitForSeconds(1f);
-        await NextRound();
-        return;
-    }
-    if (TurnEntryRule.ResolveEntry(m_CurCharacter) == ETurnEntry.SkipDead)
-    {
-        await SkipOrder();
-        return;
-    }
-    //턴 시작 상태를 기록
-    var curOrder = new List<DungeonUnit>(m_PriorityOrder.Count + 1) { m_CurCharacter };
-    curOrder.AddRange(m_PriorityOrder);
-    m_Contents.DungeonProgress.Battle.SetPriorityOrder(curOrder);
-    m_Contents.DungeonProgress.Battle.UpdateState(m_Allies, m_DeadAllies, m_Enemies, m_DeadEnemies, m_ReserveEnemies);
-    m_Contents.SaveProgress();
-    await m_CurCharacter.TriggerDot(EffectType.Blight);
-    switch (TurnEntryRule.ResolveAfterDot(m_CurCharacter))
-    {
-        case ETurnEntry.DotDeath:
-            await HandleDotDeath();
-            return;
-        case ETurnEntry.SkipStunned:
-            await SkipOrder();
-            return;
-    }
-```
-
-</details>
-[`BattleController.cs` L424-459 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dungeon/Battle/BattleController.cs#L424-L459)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dungeon/Battle/BattleController.cs#L424-L459
 
 복원 지점이 항상 "턴 시작"이라 한 가지 경우만 검증하면 됨.
 
@@ -1831,40 +786,7 @@ private async UniTask NextAction()
 
 속도가 같을 때 순서가 실행마다 달라지면 저장·복원 결과가 어긋남.
 `속도 내림차순 → 아군 우선 → 원래 인덱스 오름차순`으로 완전 순서를 만듦.
-<details><summary>코드 펼치기 (27줄)</summary>
-
-```csharp
-    public static void Sort<T>(List<T> order) where T : IBattleUnit
-    {
-        var speeds = new Dictionary<T, float>(order.Count);
-        var originalIndex = new Dictionary<T, int>(order.Count);
-        for (int i = 0; i < order.Count; i++)
-        {
-            speeds[order[i]] = order[i].GetResultSpeed();
-            originalIndex[order[i]] = i;
-        }
-        order.Sort((a, b) => Compare(a, b, speeds, originalIndex));
-    }
-    private static int Compare<T>(T a, T b,
-        IReadOnlyDictionary<T, float> speeds,
-        IReadOnlyDictionary<T, int> originalIndex) where T : IBattleUnit
-    {
-        //speed가 제일 높은 값 우선
-        int speedComparison = speeds[b].CompareTo(speeds[a]);
-        if (speedComparison != 0)
-            return speedComparison;
-        //아군과 적이 같은 speed일때 아군 우선
-        int typeComparison = b.IsAlly.CompareTo(a.IsAlly);
-        if (typeComparison != 0)
-            return typeComparison;
-        //인덱스가 제일 낮은 값 우선
-        return originalIndex[a].CompareTo(originalIndex[b]);
-    }
-}
-```
-
-</details>
-[`TurnOrderRule.cs` L9-44 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dungeon/Battle/Rules/TurnOrderRule.cs#L9-L44)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dungeon/Battle/Rules/TurnOrderRule.cs#L9-L44
 
 속도에 섞인 난수를 정렬 전에 한 번만 굴려 고정하는 부분은 [테스트 가능한 전투 규칙](#battle-test) 3번 참고.
 
@@ -1872,29 +794,7 @@ private async UniTask NextAction()
 
 던전 노드가 전투·상점·이야기·카드선택 등으로 늘어나는데, `switch`로 분기하면 타입 추가마다 수정해야 함.
 타입 → 실행기 딕셔너리로 두고, 공통 처리(진행 기록·저장)는 base가 담당함.
-```csharp
-public static class StageNodeExecutorRegistry
-{
-    private static readonly StageNodeExecutorBase s_Default = new();
-    private static readonly Dictionary<Type, StageNodeExecutorBase> s_Executors = new()
-    {
-        { typeof(EmptyStageNode),      new EmptyStageNodeExecutor()      },
-        { typeof(EnemyStageNode),      new EnemyStageNodeExecutor()      },
-        { typeof(EndStageNode),        new EndStageNodeExecutor()        },
-        { typeof(SelectCardStageNode), new SelectCardStageNodeExecutor() },
-        { typeof(StoryStageNode),      new StoryStageNodeExecutor()      },
-        { typeof(StartStageNode),      new StartStageNodeExecutor()      },
-        { typeof(RestSiteStageNode),   new RestSiteStageNodeExecutor()   },
-    };
-    public static void Execute(StageNode node)
-    {
-        if (!s_Executors.TryGetValue(node.GetType(), out var executor))
-            executor = s_Default;
-        executor.Execute(node);
-    }
-}
-```
-[`StageNodeExecutorRegistry.cs` L1-24 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dungeon/NodeExecutor/StageNodeExecutorRegistry.cs#L1-L24)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dungeon/NodeExecutor/StageNodeExecutorRegistry.cs#L1-L24
 
 미등록 타입은 기본 실행기로 떨어지므로, 노드를 추가해도 진행 기록이 누락되지 않음.
 
@@ -1912,13 +812,7 @@ public static class StageNodeExecutorRegistry
 튜토리얼 데이터는 ID만 들고 있어서, 대상 UI의 위치·계층이 바뀌어도 튜토리얼은 그대로 동작함.
 
 앵커는 `OnEnable`에서 자신을 정적 레지스트리에 등록하고 `OnDisable`에서 제거함.
-```csharp
-protected virtual void OnEnable()
-{
-    AddSelf();
-}
-```
-[`TutorialAnchor.cs` L24-27 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Tutorial/TutorialAnchor.cs#L24-L27)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Tutorial/TutorialAnchor.cs#L24-L27
 
 용도에 따라 둘로 나눔.
 
@@ -1937,29 +831,7 @@ protected virtual void OnEnable()
 
 스텝에 들어갈 때 강조할 앵커가 등록돼 있으면 바로 표시하고, 없으면 **대기 상태로 두고 앵커 등록 이벤트를 기다림**.
 기다리던 앵커가 등록되는 순간 같은 스텝으로 다시 진입함.
-```csharp
-private void EnterStep()
-{
-    var step = CurrentStep;
-    if (step.HasHighlight && TutorialAnchor.Find(step.HighlightAnchor) == null)
-    {
-        m_IsWaiting = true;
-        Send(new TutorialContentsParam(TutorialContentsParam.EType.Wait));
-        return;
-    }
-
-    m_IsWaiting = false;
-    SendRefreshStep();
-}
-
-private void OnAnchorChangedHandler(ETutorialAnchorID id)
-{
-    if (CurrentStep.HighlightAnchor != id)
-        return;
-
-    EnterStep();
-```
-[`TutorialContents.cs` L218-240 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Tutorial/TutorialContents.cs#L218-L240)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Tutorial/TutorialContents.cs#L218-L240
 
 대기하는 동안에는 오버레이를 숨기고 입력을 풀어 둠.
 대상이 나타나기 전까지 화면이 막혀 있으면 유저 입장에서는 게임이 멈춘 것처럼 보이기 때문.
@@ -1995,44 +867,11 @@ public class TutorialStep
 
 `OnValidate`는 **선택한 방식에 필요한 데이터가 있는지**를 검사함
 (`ClickTarget`인데 강조 대상이 없음, `GameEvent`인데 이벤트가 없음 등).
-```csharp
-#if UNITY_EDITOR
-    public void OnValidate()
-    {
-        if (Advance == ETutorialAdvanceType.ClickTarget && !HasHighlight)
-            Debug.LogError("[TutorialStep] ClickTarget은 HighlightAnchor가 필요합니다.");
-
-        if (Advance == ETutorialAdvanceType.GameEvent && CompleteEvent == EGameEventType.None)
-            Debug.LogError("[TutorialStep] GameEvent 진행은 CompleteEvent가 필요합니다.");
-
-        if (Advance == ETutorialAdvanceType.Pages)
-        {
-            if (Pages == null || Pages.Length == 0)
-                Debug.LogError("[TutorialStep] Pages 진행은 Pages가 1개 이상 필요합니다.");
-            if (HasHighlight)
-                Debug.LogError("[TutorialStep] Pages 진행과 HighlightAnchor를 동시에 사용할 수 없습니다.");
-        }
-    }
-#endif
-```
-[`TutorialStep.cs` L20-37 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Shared/Data/TutorialStep.cs#L20-L37)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Shared/Data/TutorialStep.cs#L20-L37
 
 `GameEvent` 진행은 6번의 게임 이벤트를 그대로 받아 완료를 판정함.
 `CompleteParam`을 비워두면 이벤트 종류만 맞으면 진행하고, 채우면 ID까지 일치해야 진행함.
-```csharp
-private void TryCompleteByEvent(EGameEventType type, string id)
-{
-    var step = CurrentStep;
-    if (step.Advance != ETutorialAdvanceType.GameEvent || step.CompleteEvent != type)
-        return;
-
-    if (!string.IsNullOrEmpty(step.CompleteParam) && step.CompleteParam != id)
-        return;
-
-    AdvanceStep();
-}
-```
-[`TutorialContents.cs` L252-262 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Tutorial/TutorialContents.cs#L252-L262)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Tutorial/TutorialContents.cs#L252-L262
 
 **4. 강조 구멍을 메시로 직접 생성**
 
@@ -2041,29 +880,7 @@ private void TryCompleteByEvent(EGameEventType type, string id)
 
 구멍 둘레를 48등분해 안쪽 원과 바깥 사각형 사이를 삼각형으로 채움.
 안쪽에는 정점을 두지 않으므로 그 부분이 그려지지 않아 구멍이 됨.
-```csharp
-protected override void OnPopulateMesh(VertexHelper vh)
-{
-    vh.Clear();
-
-    Rect full = rectTransform.rect;
-
-    if (!m_HasHole)
-    {
-        AddQuad(vh, full.min, full.max);
-        return;
-    }
-
-    Vector2 holeMin = Vector2.Max(Vector2.Min(m_HoleRect.min, full.max), full.min);
-    Vector2 holeMax = Vector2.Max(Vector2.Min(m_HoleRect.max, full.max), full.min);
-
-    AddQuad(vh, full.min, new Vector2(holeMin.x, full.yMax));
-    AddQuad(vh, new Vector2(holeMax.x, full.yMin), full.max);
-    AddQuad(vh, new Vector2(holeMin.x, full.yMin), new Vector2(holeMax.x, holeMin.y));
-    AddQuad(vh, new Vector2(holeMin.x, holeMax.y), new Vector2(holeMax.x, full.yMax));
-}
-```
-[`TutorialHoleMesh.cs` L78-97 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Tutorial/TutorialHoleMesh.cs#L78-L97)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Tutorial/TutorialHoleMesh.cs#L78-L97
 
 구멍 위치·크기는 앵커의 `GetWorldCorners`로 계산하므로, 대상 크기가 달라도 자동으로 맞음.
 스텝이 바뀔 때는 `Tween.Custom`으로 이전 구멍에서 새 위치로 이동시켜, 끊기지 않고 이어짐
@@ -2073,18 +890,7 @@ protected override void OnPopulateMesh(VertexHelper vh)
 
 구멍은 원인데 버튼은 사각형이라, 원 기준으로 판정하면 버튼 모서리가 눌리지 않음.
 `ICanvasRaycastFilter`를 구현해 **강조는 원, 클릭 판정은 대상 rect**로 분리함.
-```csharp
-public bool IsRaycastLocationValid(Vector2 screenPoint, Camera eventCamera)
-{
-    if (!m_HasHole)
-        return true;
-
-    RectTransformUtility.ScreenPointToLocalPointInRectangle(
-        rectTransform, screenPoint, eventCamera, out var localPoint);
-    return !m_HoleRect.Contains(localPoint);
-}
-```
-[`TutorialHoleMesh.cs` L48-56 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Tutorial/TutorialHoleMesh.cs#L48-L56)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Tutorial/TutorialHoleMesh.cs#L48-L56
 
 `IsRaycastLocationValid`가 rect 안이면 `false`를 반환해 오버레이가 클릭을 받지 않고,
 그 아래 실제 버튼으로 입력이 내려감. 나머지 영역은 오버레이가 전부 막음.
@@ -2093,20 +899,7 @@ public bool IsRaycastLocationValid(Vector2 screenPoint, Camera eventCamera)
 
 튜토리얼 시작을 각 기능 코드에서 호출하면, 기능마다 튜토리얼을 아는 코드가 박힘.
 게임 이벤트(던전 입장, NPC 대화 등)를 구독해 조건이 맞는 튜토리얼을 찾아 실행함.
-```csharp
-private void OnGameEventReported(EGameEventType type, string id, int value)
-{
-    if (m_Tutorial != null)
-        TryCompleteByEvent(type, id);
-
-    var so = SODatabase.FindTutorialByTrigger(type, id);
-    if (so == null)
-        return;
-
-    TryTrigger(so.ID);
-}
-```
-[`TutorialContents.cs` L71-81 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Tutorial/TutorialContents.cs#L71-L81)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Tutorial/TutorialContents.cs#L71-L81
 
 `TutorialSO`에 트리거 타입과 파라미터를 두어, 시작 조건 변경이 에셋 수정으로 끝남.
 기능 쪽은 `GameEventReporter.Report()`만 부르고 튜토리얼의 존재를 모름.
@@ -2115,25 +908,7 @@ private void OnGameEventReported(EGameEventType type, string id, int value)
 
 이미 본 튜토리얼을 다시 띄우면 안 되고, 기기를 바꿔도 유지돼야 함.
 본 목록을 `HashSet`으로 들고 있다가 저장 시점에 클라우드로 보냄.
-```csharp
-private void Save()
-{
-    if (!m_IsDataChanged)
-        return;
-
-
-    var data = new TutorialSaveData { Ids = new int[m_SeenSet.Count] };
-    m_SeenSet.CopyTo(data.Ids);
-
-    m_IsDataChanged = false;
-    SaveManager.Instance.SaveCloudData(GlobalVariable.CONTENTS_TUTORIAL_KEY, data).ContinueWith(success =>
-    {
-        if (!success)
-            m_IsDataChanged = true;
-    }).Forget();
-}
-```
-[`TutorialContents.cs` L285-300 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Tutorial/TutorialContents.cs#L285-L300)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Tutorial/TutorialContents.cs#L285-L300
 
 매번 저장하지 않고 `m_IsDataChanged`가 켜졌을 때만 보냄.
 저장 시점은 주기적 저장·앱 종료·백그라운드 전환 세 곳에 걸어, 강제 종료에도 기록이 남게 함.
@@ -2167,25 +942,7 @@ private void Save()
 
 대사·선택지·상점 진입·종료가 각각 다른 처리인데, `switch`로 나누면 노드가 늘 때마다 수정해야 함.
 타입 → 실행기 딕셔너리로 두고, 각 실행기는 자기 노드만 처리함.
-```csharp
-public class DialogueNodeExecutorRegistry
-{
-    private readonly Dictionary<Type, IDialogueNodeExecutor> m_Executors = new()
-    {
-        { typeof(ActorNode),  new ActorNodeExecutor()  },
-        { typeof(PlayerNode), new PlayerNodeExecutor() },
-        { typeof(ShopNode),   new ShopNodeExecutor()   },
-        { typeof(OptionNode), new OptionNodeExecutor() },
-        { typeof(QuitNode),   new QuitNodeExecutor()   },
-    };
-    public void Execute(DialogueNode node)
-    {
-        if (m_Executors.TryGetValue(node.GetType(), out var executor))
-            executor.Execute(node);
-    }
-}
-```
-[`DialogueNodeExecutorRegistry.cs` L1-21 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dialogue/NodeExecutor/DialogueNodeExecutorRegistry.cs#L1-L21)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dialogue/NodeExecutor/DialogueNodeExecutorRegistry.cs#L1-L21
 
 `DialogueManager`는 현재 노드를 실행기에 넘기기만 하고 노드 종류를 모름.
 노드를 추가할 때 매니저를 건드리지 않음.
@@ -2194,7 +951,7 @@ public class DialogueNodeExecutorRegistry
 
 선택지는 개수가 대화마다 달라서 고정 출력 포트로 만들 수 없음.
 xNode의 동적 포트를 쓰되, **연결이 바뀌는 순간 어느 선택지에 연결됐는지 기록**함.
-[`OptionNode.cs` L31-62 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Shared/SO/DialogueNode/OptionNode.cs#L31-L62)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Shared/SO/DialogueNode/OptionNode.cs#L31-L62
 
 ```csharp
 public override void OnCreateConnection(NodePort from, NodePort to)
@@ -2218,29 +975,7 @@ public override void OnCreateConnection(NodePort from, NodePort to)
 
 동적 포트는 기본 인스펙터로 추가·삭제할 수 없어, 노드 에디터를 직접 그림.
 문구와 포트 이름을 입력해 버튼 하나로 포트와 데이터를 함께 생성함.
-```csharp
-if (GUILayout.Button("Create New Option"))
-{
-    bool isSentenceNull = m_NewSentenceOutput == null || m_NewSentenceOutput.Length == 0;
-    bool isOptionNull = m_NewOptionOutput == null || m_NewOptionOutput.Length == 0;
-    if (isSentenceNull || isOptionNull)
-    {
-        // ...
-    }
-    bool isMatchExistingOption = false;
-    foreach (NodePort port in m_OptionNode.DynamicOutputs)
-    {
-        // ...
-    }
-    if (isMatchExistingOption)
-    {
-        // ...
-    }
-    m_OptionNode.AddDynamicOutput(typeof(int), Node.ConnectionType.Multiple, Node.TypeConstraint.None, m_NewOptionOutput);
-    m_OptionNode.DialogueOptions.Add(new DialogueNodeOption(m_NewSentenceOutput, m_NewOptionOutput));
-}
-```
-[`DialogueOptionNodeDrawer.cs` L32-60 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Editor/DialogueOptionNodeDrawer.cs#L32-L60)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Editor/DialogueOptionNodeDrawer.cs#L32-L60
 
 빈 값과 중복 포트 이름을 생성 전에 막음.
 포트 이름이 겹치면 `OnCreateConnection`에서 어느 선택지인지 구분할 수 없어 연결이 엉키기 때문.
@@ -2251,7 +986,7 @@ if (GUILayout.Button("Create New Option"))
 퀘스트 상태를 대화 그래프가 알아야 함.
 
 그래프에는 고정 선택지만 두고, 상황에 따른 선택지는 **미리 등록해뒀다가 합쳐서 표시**함.
-[`OptionNodeExecutor.cs` L1-32 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dialogue/NodeExecutor/OptionNodeExecutor.cs#L1-L32)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dialogue/NodeExecutor/OptionNodeExecutor.cs#L1-L32
 
 ```csharp
 var combinedOptions = DialogueManager.Instance.ConsumeDynamicOptions()
@@ -2286,7 +1021,7 @@ public class BubbleDialogueTrack : TrackAsset { }
 문구를 고칠 때마다 클립을 다시 재야 하고, 언어마다 어긋남.
 
 클립이 시작되면 **재생을 멈추고, 타이핑이 끝난 뒤 다시 재생**함.
-[`BubbleDialogueBehaviour.cs` L23-41 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dialogue/Track/BubbleDialogue/BubbleDialogueBehaviour.cs#L23-L41)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dialogue/Track/BubbleDialogue/BubbleDialogueBehaviour.cs#L23-L41
 
 ```csharp
 m_IsPlayed = true;
@@ -2306,50 +1041,7 @@ DialogueManager.Instance.PlayBubbleLine(LocalizeKey, TypingSpeed, worldPos, Dire
 
 컷신 전체 스킵만 있으면 앞부분을 이미 본 유저가 뒷부분까지 건너뛰게 됨.
 타임라인에 `SkipMarker`를 찍어두고, **다음 마커까지만** 이동함.
-<details><summary>코드 펼치기 (37줄)</summary>
-
-```csharp
-private double FindNextSkipMarkerTime()
-{
-    if (!(m_Director.playableAsset is TimelineAsset timelineAsset))
-        return -1;
-    double curTime = m_Director.time;
-    double targetTime = -1;
-    foreach (var track in timelineAsset.GetOutputTracks())
-    {
-        foreach (var marker in track.GetMarkers())
-        {
-            if (marker is SkipMarker skipMarker && skipMarker.time > curTime)
-            {
-                if (targetTime < 0 || skipMarker.time < targetTime)
-                    targetTime = skipMarker.time;
-            }
-        }
-    }
-    return targetTime;
-}
-private void SkipToNextMarker()
-{
-    double targetTime = FindNextSkipMarkerTime();
-    if (targetTime < 0)
-        return;
-    SkipToTimeAsync(targetTime).Forget();
-}
-private async UniTask SkipToTimeAsync(double targetTime)
-{
-    using (new LoadingScope(ELoadingType.Background))
-    {
-        m_Director.Stop();
-        m_Director.time = targetTime;
-        m_Director.Evaluate();
-        m_Director.Play();
-        await UniTask.Delay(TimeSpan.FromSeconds(SKIP_LOADING_DURATION));
-    }
-}
-```
-
-</details>
-[`SkipControlBehaviour.cs` L75-117 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dialogue/Track/SkipControl/SkipControlBehaviour.cs#L75-L117)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dialogue/Track/SkipControl/SkipControlBehaviour.cs#L75-L117
 
 현재 시간보다 뒤에 있는 마커 중 가장 가까운 것을 찾아 그 지점으로 점프함.
 남은 마커가 없으면 스킵 버튼을 숨겨, 누를 수 있는데 아무 일도 없는 상태를 만들지 않음.
@@ -2361,29 +1053,7 @@ private async UniTask SkipToTimeAsync(double targetTime)
 **4. 마커가 없는 컷신은 스킵 버튼을 띄우지 않음**
 
 `ProcessFrame` 첫 진입에 마커 존재 여부를 한 번만 검사하고, 없으면 이후 처리를 전부 건너뜀.
-```csharp
-public override void ProcessFrame(Playable playable, FrameData info, object playerData)
-{
-    if (!Application.isPlaying)
-        return;
-    if (!m_IsChecked)
-    {
-        // ...
-    }
-    if (!m_HasAnySkipMarker)
-        return;
-    bool hasRemainingMarker = FindNextSkipMarkerTime() >= 0;
-    if (hasRemainingMarker && !m_IsRegistered)
-    {
-        // ...
-    }
-    else if (!hasRemainingMarker && m_IsRegistered)
-    {
-        // ...
-    }
-}
-```
-[`SkipControlBehaviour.cs` L22-47 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dialogue/Track/SkipControl/SkipControlBehaviour.cs#L22-L47)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dialogue/Track/SkipControl/SkipControlBehaviour.cs#L22-L47
 
 매 프레임 모든 트랙의 마커를 순회하는 비용을 없애고,
 `OnPlayableDestroy`에서 등록을 해제해 컷신이 끝난 뒤 스킵 버튼이 남지 않게 함.
@@ -2394,41 +1064,7 @@ public override void ProcessFrame(Playable playable, FrameData info, object play
 
 `DialoguePanel`이 타이핑·스킵·완료 통지를 담당하고, 양쪽이 이를 그대로 씀.
 타이핑은 `CancellationToken`으로 중단하고, 취소되면 전체 문장을 즉시 출력함.
-<details><summary>코드 펼치기 (28줄)</summary>
-
-```csharp
-public async UniTask TypeTextAsync(string text)
-{
-    m_NextArrowObj.SetActive(false);
-    IsTyping = true;
-    m_TypingCts?.Dispose();
-    m_TypingCts = new CancellationTokenSource();
-    var token = m_TypingCts.Token;
-    var sb = new StringBuilder();
-    SetText("");
-    foreach (var letter in text.ToCharArray())
-    {
-        if (token.IsCancellationRequested)
-            break;
-        sb.Append(letter);
-        SetText(sb.ToString());
-        await UniTask.Delay(TimeSpan.FromSeconds(m_CurTypingSpeed), cancellationToken: token).SuppressCancellationThrow();
-    }
-    if (token.IsCancellationRequested)
-        SetText(text);
-    m_NextArrowObj.SetActive(true);
-    IsTyping = false;
-}
-public void SkipTyping()
-{
-    if (!IsTyping)
-        return;
-    m_TypingCts?.Cancel();
-}
-```
-
-</details>
-[`DialoguePanel.cs` L41-75 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dialogue/DialoguePanel.cs#L41-L75)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dialogue/DialoguePanel.cs#L41-L75
 
 한 번 누르면 타이핑을 끝내고, 다시 누르면 다음으로 넘어가는 동작이
 `IsTyping` 하나로 갈리므로 입력 처리에 상태 플래그를 더 두지 않아도 됨.
@@ -2448,17 +1084,7 @@ else
 
 NPC 대화에서는 대화 종료, 컷신에서는 마커 점프로 동작이 달라짐.
 버튼을 두 개 두지 않고 **핸들러를 교체**하는 방식으로 씀.
-```csharp
-private void SetSkipHandler(Action handler)
-{
-    if (m_CurrentSkipHandler != null)
-        m_SkipButton.OnClick -= m_CurrentSkipHandler;
-    m_CurrentSkipHandler = handler;
-    if (handler != null)
-        m_SkipButton.OnClick += handler;
-}
-```
-[`DialogueManager.cs` L36-43 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dialogue/DialogueManager.cs#L36-L43)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Dialogue/DialogueManager.cs#L36-L43
 
 교체 시 이전 핸들러를 반드시 해제하므로, 대화를 여러 번 오갈 때 콜백이 중복 등록되지 않음.
 
@@ -2473,33 +1099,13 @@ private void SetSkipHandler(Action handler)
 
 발생 지점은 `GameEventReporter.Report(타입, 대상 ID, 값)`만 호출하고, 누가 듣는지 모름.
 신호를 보내는 곳이 20여 개 파일에 퍼져 있어도 추적 시스템을 추가할 때 이 파일들을 고치지 않음.
-```csharp
-public static event Action<EGameEventType, string, int> OnReported;
-
-public static void Report(EGameEventType type, string id = "", int value = 1)
-{
-    OnReported?.Invoke(type, id, value);
-}
-```
-[`GameEventReporter.cs` L11-16 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/GameEventReporter.cs#L11-L16)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/GameEventReporter.cs#L11-L16
 
 **2. 관심 신호별 색인으로 라우팅**
 
 `ProgressSignalRouter`가 `신호 타입 → 추적기 목록` 색인을 들고 있음.
 신호가 오면 그 타입을 구독한 추적기만 호출하므로, 진행 중인 퀘스트·미션이 많아도 전체를 순회하지 않음.
-```csharp
-private static void OnReported(EGameEventType type, string id, int value)
-{
-    if (!m_Index.TryGetValue(type, out var list) || list.Count == 0)
-        return;
-
-    for (int i = list.Count - 1; i >= 0; i--)
-    {
-        list[i].OnSignal(type, id, value);
-    }
-}
-```
-[`ProgressSignalRouter.cs` L41-50 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Mission/ProgressSignalRouter.cs#L41-L50)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Mission/ProgressSignalRouter.cs#L41-L50
 
 처리 도중 완료된 추적기가 스스로 구독을 해제하므로 목록을 역순으로 순회함 (순회 중 제거해도 인덱스가 밀리지 않게).
 
@@ -2507,18 +1113,7 @@ private static void OnReported(EGameEventType type, string id, int value)
 
 퀘스트 단계와 미션 모두 `IProgressTracker`를 구현함. 진행 상태는 문자열로 저장/복원함.
 단계 종류마다 상태 모양이 달라도 저장소는 같은 필드 하나로 끝남.
-```csharp
-public interface IProgressTracker
-{
-    public string QuestID { get; }
-    public IEnumerable<EGameEventType> InterestedSignals { get; }
-    public bool IsCompleted { get; }
-    public void OnSignal(EGameEventType type, string id, int value);
-    public string SaveState();
-    public void LoadState(string state);
-}
-```
-[`IProgressTracker.cs` L3-11 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Shared/IProgressTracker.cs#L3-L11)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Shared/IProgressTracker.cs#L3-L11
 
 | 추적기 | 관심 신호 | 저장 상태 |
 |---|---|---|
@@ -2530,48 +1125,13 @@ public interface IProgressTracker
 
 퀘스트 단계는 SO 타입, 미션은 테이블의 조건 타입으로 추적기를 만듦.
 분기가 팩토리 한 곳에만 있고, 처리하지 않은 타입은 예외로 바로 드러남.
-```csharp
-public static class QuestStepFactory
-{
-    public static QuestStep Create(QuestStepDataSO data)
-    {
-        QuestStep step = data switch
-        {
-            KillEnemyStepDataSO d => new KillEnemyStep(d.TargetEnemyID, d.TargetCount),
-            TalkActorStepDataSO d => new TalkActorStep(d.ActorID, d.Dialogue),
-            DungeonEntryStepDataSO d => new DungeonEntryStep(d.DungeonID),
-            DungeonClearStepDataSO d => new DungeonClearStep(d.DungeonID),
-            _ => throw new System.NotImplementedException($"Unhandled QuestStepDataSO type: {data.GetType().Name}")
-        };
-
-        step.Objective = new LString(data.ObjectiveKey);
-        step.Description = new LString(data.Description);
-        step.StepID = data.ID;
-        return step;
-    }
-}
-```
-[`QuestStepFactory.cs` L1-19 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Quest/QuestStepFactory.cs#L1-L19)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Quest/QuestStepFactory.cs#L1-L19
 
 **5. 끝난 추적기는 구독하지 않음**
 
 완료되면 구독을 해제하고, 보상까지 받은 미션은 접속 시 등록조차 하지 않음.
 누적되는 업적이 많아져도 라우터가 들고 있는 추적기 수는 진행 중인 것으로 한정됨.
-```csharp
-private static void RegisterTracker(MissionEntry entry, MissionProgress progress)
-{
-    if (progress.IsClaimed)
-        return;
-
-    IProgressTracker tracker = entry.ConditionType switch
-    {
-        EMissionConditionType.None => new CounterMission(entry.MissionID, entry.EventType, entry.TargetID, entry.GoalValue),
-        EMissionConditionType.NoDamageClear => new NoDamageClearMission(entry.MissionID, entry.TargetID),
-        _ => throw new System.NotImplementedException($"Unknown ConditionType: {entry.ConditionType}")
-    };
-    tracker.LoadState(progress.State);
-```
-[`MissionProgressHelper.cs` L57-68 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Mission/MissionProgressHelper.cs#L57-L68)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Mission/MissionProgressHelper.cs#L57-L68
 
 <sub>[↑ 목차](#toc)</sub>
 
@@ -2584,63 +1144,19 @@ private static void RegisterTracker(MissionEntry entry, MissionProgress progress
 
 영구 콘텐츠는 타입으로 SO를 찾고, 트라이얼은 현재 회차 번호 → 시즌 ID → SO 순서로 찾음.
 화면은 `GetContent<T>()`만 부르고, 어떤 시즌인지 알 필요가 없음.
-```csharp
-public bool IsPermanent(EEndContentType type)
-{
-    return type != EEndContentType.SeasonTrial;
-}
-
-public T GetContent<T>(EEndContentType type) where T : EndContentSO
-{
-    if (IsPermanent(type))
-        return SODatabase.EndContentList.Find(s => s.ContentType == type) as T;
-
-    string seasonID = BDatabase.GetTrialSeasonID(TrialCycle.GetCurrentIndex());
-    if (seasonID == null)
-        return null;
-
-    return SODatabase.FindEndContent(seasonID) as T;
-}
-```
-[`EndContentContents.cs` L31-46 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/EndContent/EndContentContents.cs#L31-L46)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/EndContent/EndContentContents.cs#L31-L46
 
 **2. 회차를 서버 시간만으로 계산**
 
 기준 월부터 몇 번째 달인지로 회차 번호를 정함. 일일 리셋 시각을 날짜 경계로 보정하고, 리셋일 전이면 이전 회차로 봄.
 회차 정보를 따로 저장하지 않으므로, 서버 시간만 같으면 어느 기기에서든 같은 회차가 나옴.
-```csharp
-public static int GetCurrentIndex()
-{
-    DateTime gameDate = BServerTime.Get().AddHours(24 - GlobalVariable.DAILY_RESET_HOUR).Date;
-    DateTime anchor = GlobalVariable.TRIAL_ANCHOR_MONTH;
-    int index = (gameDate.Year - anchor.Year) * 12 + gameDate.Month - anchor.Month;
-    if (gameDate.Day < GlobalVariable.TRIAL_RESET_DAY)
-        index--;
-    return index;
-}
-```
-[`TrialCycle.cs` L5-13 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/Utilities/TrialCycle.cs#L5-L13)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/Utilities/TrialCycle.cs#L5-L13
 
 **3. 회차가 바뀌면 기록이 자동으로 초기화**
 
 트라이얼 기록에 회차 키를 함께 저장하고, 조회할 때 현재 회차와 다르면 새 기록으로 바꿈.
 리셋 스케줄러가 없어도, 접속하지 않은 채 회차가 지나간 유저도 같은 규칙으로 정리됨.
-```csharp
-public TrialRecord GetTrialRecord()
-{
-    if (GetContent<SeasonTrialSO>(EEndContentType.SeasonTrial) == null)
-        return null;
-
-    string cycleKey = TrialCycle.GetKey(TrialCycle.GetCurrentIndex());
-    if (m_Data.Trial.CycleKey != cycleKey)
-    {
-        m_Data.Trial = new TrialRecord { CycleKey = cycleKey };
-        m_IsDataChanged = true;
-    }
-    return m_Data.Trial;
-}
-```
-[`EndContentContents.cs` L63-75 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/EndContent/EndContentContents.cs#L63-L75)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/EndContent/EndContentContents.cs#L63-L75
 
 보상 수령 키에도 회차 키를 붙여, 지난 회차에서 받은 보상과 이번 회차 보상이 겹치지 않음.
 
@@ -2648,23 +1164,7 @@ public TrialRecord GetTrialRecord()
 
 클리어한 파티는 잠기고, 캐릭터별 HP·MP 비율을 저장해 다음 층에 그대로 이어짐.
 층 번호가 다음 층과 다르면 기록하지 않아, 같은 층 결과가 두 번 반영되지 않음.
-```csharp
-public void RecordTowerClear(int floor, int partyIndex, Dictionary<ECharacterType, TowerCharacterState> states)
-{
-    var record = GetTowerRecord();
-    if (record == null || floor != record.NextFloor)
-        return;
-
-    foreach (var pair in states)
-        record.CharacterStates[pair.Key] = pair.Value;
-    record.Parties[partyIndex].IsLocked = true;
-    record.NextFloor++;
-    record.BestFloor = Math.Max(record.BestFloor, record.NextFloor);
-    m_IsDataChanged = true;
-    SaveData();
-}
-```
-[`EndContentContents.cs` L120-133 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/EndContent/EndContentContents.cs#L120-L133)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/EndContent/EndContentContents.cs#L120-L133
 
 미궁처럼 맵을 연달아 생성하는 부분은 [던전 진행 복원](#dungeon-restore) 1번 참고.
 
@@ -2678,50 +1178,14 @@ public void RecordTowerClear(int floor, int partyIndex, Dictionary<ECharacterTyp
 
 현재 수치와 마지막 회복 시각만 저장하고, 조회할 때 `경과 시간 / 회복 간격`으로 계산함.
 기기 시간이 아니라 서버 시간(`BServerTime`) 기준이라 기기 시계를 바꿔도 회복되지 않음.
-```csharp
-private void RecalculateStamina()
-{
-    if (m_Data.CurStamina >= BDatabase.StaminaConfig.MaxStamina)
-    {
-        m_CachedStamina = m_Data.CurStamina;
-        return;
-    }
-
-    DateTime lastRecovery = DateTime.Parse(m_Data.LastRecoveryTimeUtc, null, DateTimeStyles.AdjustToUniversal);
-    DateTime now = BServerTime.Get();
-    double elapsedSeconds = (now - lastRecovery).TotalSeconds;
-
-    if (elapsedSeconds < 0)
-        elapsedSeconds = 0;
-
-    int recovered = (int)(elapsedSeconds / BDatabase.StaminaConfig.RecoveryIntervalSeconds);
-    m_CachedStamina = Mathf.Min(m_Data.CurStamina + recovered, BDatabase.StaminaConfig.MaxStamina);
-}
-```
-[`StaminaContents.cs` L236-253 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Stamina/StaminaContents.cs#L236-L253)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Stamina/StaminaContents.cs#L236-L253
 
 **2. 확정할 때 남은 시간을 보존**
 
 회복분을 확정할 때 마지막 회복 시각을 "지금"이 아니라 `회복 횟수 × 간격`만큼만 앞으로 옮김.
 지금으로 옮기면 다음 회복까지 남아 있던 시간이 매번 버려짐. 가득 찼을 때만 지금으로 맞춤.
 서버도 같은 규칙(`StaminaCalc`)으로 계산하므로 양쪽 결과가 일치함.
-```csharp
-if (record.CurStamina >= max)
-    return record;
-
-DateTime lastRecovery = ParseUtc(record.LastRecoveryTimeUtc);
-double elapsedSeconds = Math.Max(0, (nowUtc - lastRecovery).TotalSeconds);
-int recovered = (int)(elapsedSeconds / interval);
-if (recovered > 0)
-{
-    record.CurStamina = Math.Min(record.CurStamina + recovered, max);
-    record.LastRecoveryTimeUtc = lastRecovery.AddSeconds((double)recovered * interval).ToString("o");
-}
-
-if (record.CurStamina >= max)
-    record.LastRecoveryTimeUtc = nowUtc.ToString("o");
-```
-[`StaminaCalc.cs` L21-34 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/ServerFunctions/BackendSharedLib/StaminaCalc.cs#L21-L34)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/ServerFunctions/BackendSharedLib/StaminaCalc.cs#L21-L34
 
 가득 찬 상태에서 소비하면 그 시점부터 회복 타이머가 시작됨 (가득 찬 동안 흐른 시간은 회복에 쓰지 않음).
 
@@ -2730,29 +1194,7 @@ if (record.CurStamina >= max)
 보석·아이템 충전은 비용 차감과 스태미나 증가를 먼저 화면에 반영하고 서버에 보냄.
 서버가 실패를 응답하면 늘린 스태미나를 되돌리고, 재시도할 수 없는 실패일 때만 비용도 돌려줌.
 재시도 가능한 실패는 요청이 서버에 도착했을 수 있으므로 비용을 유지함 ([낙관적 보상 지급](#optimistic)과 같은 기준).
-```csharp
-private async UniTask SendRecharge(string type, int amount, Action rollbackCost, Action onSuccess)
-{
-    var param = new Param();
-    param.Add("gameConfigTableID", BDatabase.TableIDDic["GameConfigTable"]);
-    param.Add("type", type);
-    var bro = await BFuncInvoker.InvokeAsync("Stamina", param, BFuncInvoker.RETRY_MAX);
-    bool isRetryable = BFuncResponseHandler.IsRetryable(bro);
-    var result = BFuncResponseHandler.Parse(bro, "Stamina/Recharge");
-    if (result == null)
-    {
-        m_Data.CurStamina -= amount;
-        m_CachedStamina = m_Data.CurStamina;
-        if (!isRetryable)
-            rollbackCost();
-        SendUpdated();
-        return;
-    }
-    ApplyServerData(JsonConvert.DeserializeObject<StaminaData>(result.ToString()));
-    onSuccess?.Invoke();
-}
-```
-[`StaminaContents.cs` L200-221 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Stamina/StaminaContents.cs#L200-L221)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/GamePlay/Stamina/StaminaContents.cs#L200-L221
 
 서버는 일일 보석 충전 한도와 보석 보유량을 다시 검사하고, 보유량이 모자라면 `Suspect`로 응답함.
 
@@ -2789,29 +1231,7 @@ JSON → Addressables ─────┤
 뒤끝 콘솔을 거치지 않는 테이블은 에디터 툴로 직접 변환함.
 시트를 `DataTable`로 읽어 그대로 직렬화함.
 전부 빈 열은 제거해서, 기획자가 작업 중 남긴 빈 칸이 JSON에 들어가지 않게 함.
-```csharp
-private string GetSpreadSheetJson(DataSet excelDataSet, string sheetName)
-{
-    DataTable dataTable = excelDataSet.Tables[sheetName];
-    for (int col = dataTable.Columns.Count - 1; col >= 0; col--)
-    {
-        bool removeColumn = true;
-        foreach (DataRow row in dataTable.Rows)
-        {
-            if (!row.IsNull(col))
-            {
-                // ...
-            }
-        }
-        if (removeColumn)
-        {
-            dataTable.Columns.RemoveAt(col);
-        }
-    }
-    return JsonConvert.SerializeObject(dataTable, Formatting.Indented);
-}
-```
-[`ExcelToJsonConverter.cs` L176-199 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Editor/ExcelToJsonConverter.cs#L176-L199)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Editor/ExcelToJsonConverter.cs#L176-L199
 
 `~$`로 시작하는 엑셀 임시 파일은 정규식으로 걸러냄 (파일을 열어둔 채 변환하면 잡히는 문제).
 
@@ -2823,46 +1243,10 @@ private string GetSpreadSheetJson(DataSet excelDataSet, string sheetName)
 기준은 **서버가 그 값을 알아야 하는가**임.
 아이템 가격·보상 수량처럼 서버가 검증에 쓰는 값은 CDN에 둬야 클라이언트와 같은 수치를 봄.
 스킬 설명 문구·이펙트 연출값처럼 서버가 쓰지 않는 것은 굳이 CDN에 올리지 않음.
-```csharp
-private static readonly string[] LOCAL_TABLE_KEYS =
-{
-    "EffectTable",
-    "CharacterBaseStatTable",
-    "CharacterStatGrowthTable",
-    "SkillGrowthTable",
-    "WeaponGrowthCurveTable",
-    "EnemyBaseStatTable",
-    "EnemyStatScaleTable",
-    "WearableSetsEffectTable",
-    "WeaponItemTable",
-    "TrialSeasonTable",
-};
-```
-[`BDatabase.cs` L14-30 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/BDatabase.cs#L14-L30)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/BDatabase.cs#L14-L30
 
 로컬 테이블 10종은 `UniTask.WhenAll`로 동시에 로드함.
-```csharp
-private static async UniTask LoadLocalTable()
-{
-    var tasks = new UniTask<string>[LOCAL_TABLE_KEYS.Length];
-    for (int i = 0; i < LOCAL_TABLE_KEYS.Length; i++)
-    {
-        tasks[i] = LoadLocalTableText(LOCAL_TABLE_KEYS[i]);
-    }
-
-    var texts = await UniTask.WhenAll(tasks);
-
-    for (int i = 0; i < LOCAL_TABLE_KEYS.Length; i++)
-    {
-        if (texts[i] == null)
-            throw new Exception($"Local table load failed: {LOCAL_TABLE_KEYS[i]}");
-
-        JsonDispatcher.Dispatch(LOCAL_TABLE_KEYS[i], texts[i]);
-    }
-}
-
-```
-[`BDatabase.cs` L105-127 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/BDatabase.cs#L105-L127)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/BDatabase.cs#L105-L127
 
 `ItemTable.Build`가 `EffectDic`을 참조하므로, 로딩이 `BuildData()`보다 먼저 끝나야 하는 순서 의존이 있음.
 
@@ -2870,49 +1254,7 @@ private static async UniTask LoadLocalTable()
 
 테이블이 34종인데 `switch`로 분기하면 길이가 계속 늘어남.
 이름과 파서를 짝지은 딕셔너리 하나로 두고, 등록되지 않은 키는 경고만 남기고 넘어감.
-<details><summary>코드 펼치기 (36줄)</summary>
-
-```csharp
-private static Dictionary<string, Action<string>> m_Handlers = new()
-{
-    { "ItemBaseTable", json => BDatabase.ItemTable.SetItemBaseEntry(json) },
-    { "WeaponItemTable", json => BDatabase.ItemTable.SetWeaponItemEntry(json) },
-    { "WeaponExpTable", json => BDatabase.ItemTable.SetWeaponExpEntry(json) },
-    { "AscensionCostTable", json => BDatabase.SetAscensionCostEntry(json) },
-    { "EffectTable", json => BDatabase.SetEffectData(json) },
-    { "WearableSetsEffectTable", json => BDatabase.ItemTable.SetWearableSetsEffectEntry(json) },
-    { "WearableTypeMainTable", json => BDatabase.ItemTable.SetWearableTypeMain(json) },
-    { "WearableExpTable", json => BDatabase.ItemTable.SetWearableExpEntry(json) },
-    { "WeaponGrowthCurveTable", json => BDatabase.ItemTable.SetWeaponGrowthCurveEntry(json) },
-    { "WearableSubStatTable", json => BDatabase.ItemTable.SetWearableSubStat(json) },
-    { "ShopTable", json => BDatabase.SetShopEntry(json) },
-    { "SkillGrowthTable", json => BDatabase.SetSkillGrowthEntry(json) },
-    { "SkillLevelUpCostTable", json => BDatabase.SetSkillLevelUpCostEntry(json) },
-    { "ExpTable", json => BDatabase.SetExpEntry(json) },
-    { "CharacterExpTable", json => BDatabase.CharacterTable.SetExpEntry(json) },
-    { "CharacterBaseStatTable", json => BDatabase.CharacterTable.SetBaseStatEntry(json) },
-    { "CharacterStatGrowthTable", json => BDatabase.CharacterTable.SetStatGrowthEntry(json) },
-    { "LevelRewardTable", json => BDatabase.SetLevelRewardEntry(json) },
-    { "EnemyBaseStatTable", json => BDatabase.SetEnemyBaseStatEntry(json) },
-    { "EnemyStatScaleTable", json => BDatabase.SetEnemyStatScaleEntry(json) },
-    { "GameConfigTable", json => BDatabase.SetGameConfigEntry(json) },
-    { "MissionTable", json => BDatabase.SetMissionEntry(json) },
-    { "DailyMissionRewardTable", json => BDatabase.SetDailyMissionRewardTableEntry(json) },
-    { "BattlePassSeasonTable", json => BDatabase.SetBattlePassSeasonEntry(json) },
-    { "BattlePassTierTable", json => BDatabase.SetBattlePassTierEntry(json) },
-    { "TrialSeasonTable", json => BDatabase.SetTrialSeasonEntry(json) },
-    { "QuestRewardTable", json => BDatabase.SetQuestRewardEntry(json) },
-    { "DungeonWearableDropTable", json => BDatabase.SetDungeonWearableDropEntry(json) },
-    { "DungeonRewardTable", json => BDatabase.SetDungeonRewardEntry(json) },
-    { "GachaBannerTable", json => BDatabase.SetGachaBannerEntry(json) },
-    { "GachaRuleTable", json => BDatabase.SetGachaRuleEntry(json) },
-    { "GachaAWeaponPoolTable", json => BDatabase.SetGachaAWeaponPoolEntry(json) },
-    { "GachaBWeaponPoolTable", json => BDatabase.SetGachaBWeaponPoolEntry(json) },
-};
-```
-
-</details>
-[`JsonDispatcher.cs` L9-44 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/JsonDispatcher.cs#L9-L44)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/JsonDispatcher.cs#L9-L44
 
 파싱 실패는 잡아서 **어느 테이블인지 로그로 남기고 다시 던짐**.
 테이블 하나가 잘못되면 게임이 시작되면 안 되지만, 34개 중 어느 것인지는 알아야 하기 때문.
@@ -2939,55 +1281,7 @@ CDN 실패·로컬 테이블 누락은 전부 `throw`함.
 **1. GraphView로 시각 편집기 구성**
 
 `EditorWindow` + `GraphView`(UIElements)로 노드를 드래그하고 선으로 연결하는 창을 만듦.
-<details><summary>코드 펼치기 (42줄)</summary>
-
-```csharp
-public void CreateGUI()
-{
-    VisualElement root = rootVisualElement;
-    m_VisualTreeAsset.CloneTree(root);
-    var styleSheet = AssetDatabase.LoadAssetAtPath<StyleSheet>("Assets/Scripts/Editor/DungeonMapEditor.uss");
-    root.styleSheets.Add(styleSheet);
-    m_MapView = root.Q<DungeonMapView>();
-    m_MapView.OnNodeSelected = OnNodeSelectionChanged;
-    m_InspectorView = root.Q<InspectorView>();
-    m_AssetNameField = root.Q<TextField>("AssetNameField");
-    m_SaveFolderField = root.Q<TextField>("SaveFolderField");
-    m_SaveFolderField.isReadOnly = true;
-    m_SaveFolderField.value = EditorPrefs.GetString(SAVE_FOLDER_PREFSNAME, DEFAULT_SAVE_FOLDER);
-    m_NodeViewLabel = root.Q<Label>("NodeViewLabel");
-    m_NodeViewLabel.text = "Node View";
-    var toolbarMenu = root.Q<ToolbarMenu>("ToolbarMenu");
-    PopulateToolbarMenu(toolbarMenu);
-    root.Q<Button>("SelectFolderButton").clicked += SelectSaveFolder;
-    root.Q<Button>("GenerateButton").clicked += () =>
-    {
-        string folder = m_SaveFolderField.value;
-        string assetName = m_AssetNameField.value;
-        if (string.IsNullOrEmpty(assetName) || !AssetDatabase.IsValidFolder(folder))
-        {
-            Debug.LogError($"[DungeonMap] Invalid asset name or folder. name: {assetName}, folder: {folder}");
-            return;
-        }
-        string path = $"{folder}/{assetName}.asset";
-        if (AssetDatabase.LoadAssetAtPath<Object>(path) != null)
-        {
-            Debug.LogError($"[DungeonMap] Asset already exists. {path}");
-            return;
-        }
-        //TODO: 여기에 다른 타입의 Tree추가 고려
-        var tree = ScriptableObject.CreateInstance<DungeonMapTree>();
-        AssetDatabase.CreateAsset(tree, path);
-        tree.CreateNode(typeof(StartStageNode), Vector2.zero);
-        SetMapView(tree);
-        PopulateToolbarMenu(toolbarMenu);
-    };
-    OnSelectionChange();
-}
-```
-
-</details>
-[`DungeonMapEditor.cs` L27-78 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Editor/DungeonMapEditor.cs#L27-L78)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Editor/DungeonMapEditor.cs#L27-L78
 
 노드는 **필요한 것만 생성하는 자유 배치** 방식임.
 행·열 격자를 미리 채우면 맵이 커질수록 쓰지 않는 노드까지 에셋에 쌓이므로,
@@ -2999,28 +1293,7 @@ public void CreateGUI()
 
 자유 배치만 두면 노드가 미세하게 어긋나 런타임 맵이 지저분해지고, 같은 자리에 노드가 겹칠 수 있음.
 위치를 정할 때마다 아래 규칙을 거치게 함.
-```csharp
-private Vector2 SnapPosition(Vector2 pos, HNode.Node moving)
-{
-    float spacing = GlobalVariable.DUNGEON_MAP_NODE_SPACING;
-    var snapped = new Vector2(Mathf.Floor(pos.x / spacing) * spacing, Mathf.Floor(pos.y / spacing) * spacing);
-
-    var start = m_Tree.StartNode;
-    float minX = start != null && start != moving ? start.Position.x : 0f;
-    snapped.x = Mathf.Max(snapped.x, minX);
-
-    if (moving != null && IsOccupied(snapped, moving))
-        return moving.Position;
-
-    return snapped;
-}
-
-private bool IsOccupied(Vector2 pos, HNode.Node except)
-{
-    return m_Tree.Nodes.Any(n => n != except && n.Position == pos);
-}
-```
-[`DungeonMapView.cs` L174-192 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Editor/DungeonMap/DungeonMapView.cs#L174-L192)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Editor/DungeonMap/DungeonMapView.cs#L174-L192
 
 - 좌표를 노드 간격 단위로 내려 격자에 맞춤
 - 시작 노드보다 왼쪽으로는 놓을 수 없음 (맵 진행 방향이 왼쪽 → 오른쪽이므로)
@@ -3028,68 +1301,16 @@ private bool IsOccupied(Vector2 pos, HNode.Node except)
 
 드래그 중에도 `SetPosition`에서 같은 규칙을 적용하고, 바뀐 좌표를 SO에 바로 기록함.
 창을 닫았다 열어도 배치가 유지되고, 런타임 맵 UI가 같은 좌표를 그대로 사용함.
-```csharp
-public override void SetPosition(Rect newPos)
-{
-    if (SnapPosition != null)
-        newPos.position = SnapPosition(newPos.position);
-
-    base.SetPosition(newPos);
-    if (Node.Position == newPos.position)
-        return;
-
-    Node.Position = newPos.position;
-    UnityEditor.EditorUtility.SetDirty(Node);
-```
-[`NodeView.cs` L61-71 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Editor/DungeonMap/NodeView.cs#L61-L71)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Editor/DungeonMap/NodeView.cs#L61-L71
 
 시작 노드는 맵에 하나만 있어야 하므로, 이미 있으면 생성·변환 메뉴에서 시작 노드를 빼버림.
-```csharp
-private bool CanUseType(Type type, HNode.Node replacing)
-{
-    if (type != typeof(StartStageNode))
-        return true;
-
-    return m_Tree.StartNode == null || m_Tree.StartNode == replacing;
-}
-```
-[`DungeonMapView.cs` L133-139 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Editor/DungeonMap/DungeonMapView.cs#L133-L139)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Editor/DungeonMap/DungeonMapView.cs#L133-L139
 
 **3. 노드 종류로 포트를 제한**
 
 시작 노드에 입력 포트가 있거나 종료 노드에 출력 포트가 있으면 순환이 생김.
 포트 생성 시점에 타입으로 막음.
-<details><summary>코드 펼치기 (24줄)</summary>
-
-```csharp
-private void CreateInputPorts()
-{
-    if (Node is not StartStageNode)
-    {
-        Input = InstantiatePort(Orientation.Horizontal, Direction.Input, Port.Capacity.Multi, typeof(bool));
-    }
-    if(Input != null)
-    {
-        Input.portName = "";
-        inputContainer.Add(Input);
-    }
-}
-private void CreateOutputPorts()
-{
-    if (Node is not EndStageNode)
-    {
-        Output = InstantiatePort(Orientation.Horizontal, Direction.Output, Port.Capacity.Multi, typeof(bool));
-    }
-    if (Output != null)
-    {
-        Output.portName = "";
-        outputContainer.Add(Output);
-    }
-}
-```
-
-</details>
-[`NodeView.cs` L32-58 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Editor/DungeonMap/NodeView.cs#L32-L58)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Editor/DungeonMap/NodeView.cs#L32-L58
 
 `GetCompatiblePorts`로 자기 자신과 같은 방향 포트도 연결 후보에서 제외함.
 
@@ -3101,134 +1322,7 @@ private void CreateOutputPorts()
 기본 인스펙터로 편집하면 리스트 안의 좌표 숫자를 직접 고쳐야 해서 결과를 볼 수 없음.
 
 씬에서 **눈으로 보면서 옮긴 배치가 그대로 저장되는** 인스펙터를 만듦.
-<details><summary>코드 펼치기 (121줄)</summary>
-
-```csharp
-using System.Collections;
-using System.Collections.Generic;
-using UnityEditor;
-using UnityEngine;
-[CustomEditor(typeof(UIMultiView))]
-class UIMultiViewInspector : Editor
-{
-    private string m_ViewName;
-    public void OnEnable()
-    {
-        UIMultiView multiView = target as UIMultiView;
-        bool canSave = multiView.Save();
-        if (canSave)
-        {
-            EditorUtility.SetDirty(multiView);
-        }
-    }
-    public void OnDisable()
-    {
-        UIMultiView multiView = target as UIMultiView;
-        bool canSave = multiView.Save();
-        if (canSave)
-        {
-            EditorUtility.SetDirty(multiView);
-        }
-    }
-    public override void OnInspectorGUI()
-    {
-        UIMultiView multiView = target as UIMultiView;
-        multiView.RemoveDeletedChildrens();
-        EditorGUILayout.BeginHorizontal();
-        if (GUILayout.Button("Add View"))
-        {
-            if (string.IsNullOrEmpty(m_ViewName))
-            {
-                EditorUtility.DisplayDialog("", $"Empty view name.", "Ok");
-            }
-            else
-            {
-                if (!multiView.Add(m_ViewName))
-                {
-                    EditorUtility.DisplayDialog("", $"Key already exists. {m_ViewName}", "Ok");
-                }
-            }
-        }
-        m_ViewName = EditorGUILayout.TextField(m_ViewName);
-        EditorGUILayout.EndHorizontal();
-        DrawTabList(multiView);
-    }
-    private void DrawTabList(UIMultiView multiView)
-    {
-        string[] keyNames = multiView.GetKeyArray();
-        if (keyNames.Length <= 0)
-        {
-            EditorGUILayout.LabelField("Empty groups");
-        }
-        else
-        {
-            EditorGUILayout.BeginHorizontal();
-            int prevSelectIndex = 0;
-            bool isContains = false;
-            string selectView = multiView.GetSelectView();
-            for(int i = 0; i < keyNames.Length; i++)
-            {
-                if (keyNames[i] == selectView)
-                {
-                    prevSelectIndex = i;
-                    isContains = true;
-                    break;
-                }
-            }
-            if (!isContains)
-            {
-                multiView.SetSelectView(keyNames[0]);
-            }
-            else
-            {
-                int newSelectIndex = EditorGUILayout.Popup(prevSelectIndex, keyNames);
-                if (prevSelectIndex != newSelectIndex)
-                {
-                    //원래 자리 복원해주기
-                    multiView.Save();
-                    multiView.SetSelectView(keyNames[newSelectIndex]);
-                    multiView.Save();
-                    EditorUtility.SetDirty(multiView);
-                }
-            }
-            if (GUILayout.Button("Save"))
-            {
-                multiView.Save();
-                EditorUtility.SetDirty(multiView);
-            }
-            if (GUILayout.Button("Remove"))
-            {
-                multiView.RemoveCurrent();
-            }
-            EditorGUILayout.EndHorizontal();
-        }
-        var widgetList = multiView.GetWidget(multiView.GetSelectView());
-        if (widgetList == null)
-        {
-            return;
-        }
-        GUIStyle guiStyle = new GUIStyle(GUI.skin.window)
-        {
-            alignment = TextAnchor.UpperLeft,
-            fontStyle = FontStyle.Bold
-        };
-        for (int i = 0; i < widgetList.List.Count; ++i)
-        {
-            var widget = widgetList.List[i];
-            GUILayout.BeginVertical(widget.Object.name, guiStyle);
-            widget.AnchoredPosition = EditorGUILayout.Vector2Field("Position", widget.AnchoredPosition);
-            widget.SizeDelta = EditorGUILayout.Vector2Field("Size", widget.SizeDelta);
-            widget.Active = EditorGUILayout.Toggle("Active", widget.Active);
-            widget.Apply();
-            GUILayout.EndVertical();
-            GUILayout.Space(5);
-        }
-    }
-}
-```
-
-</details>
-[`UIMultiViewInspector.cs` L1-144 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Editor/UIMultiViewInspector.cs#L1-L144)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Editor/UIMultiViewInspector.cs#L1-L144
 
 **1. 저장 버튼을 누르지 않아도 반영되게 함**
 
@@ -3315,70 +1409,19 @@ View 추가는 중복 키를 막고, 실패 사유를 다이얼로그로 알림
 문구 테이블은 엑셀 원본 → JSON → Addressables로 들어옴 ([데이터 테이블 파이프라인](#data-pipeline) 참고).
 로딩·패치 화면 문구는 앱에 포함된 `Built_In` 테이블에 두어, 원격 번들을 받기 전에도 표시됨.
 원격 테이블(시스템·대화·용어·효과) 로딩이 실패하면 예외를 던져 시작 흐름이 에러 팝업을 띄움.
-```csharp
-public static async UniTask InitAsync()
-{
-    if (HasInit)
-        return;
-    HasInit = true;
-    selectLanguageCode = LanguageUtil.GetLanguage();
-    Debug.Log($"[{TAG}] InitAsync()");
-    if (!HasBuiltInInit)
-        await InitBuiltInAsync();
-    bool isSystemLoaded = await LoadTableAsync(SYSTEM_ADDRESSABLE_KEY);
-    bool isDialogueLoaded = await LoadTableAsync(DIALOGUE_ADDRESSABLE_KEY);
-    bool isTermsLoaded = await LoadTableAsync(TERMS_ADDRESSABLE_KEY);
-    bool isEffectLoaded = await LoadTableAsync(EFFECT_ADDRESSABLE_KEY);
-    RebuildDataTable();
-    // Built-in 테이블과 달리 원격 번들이라 실패 시 호출부(Startup)가 에러 팝업을 띄우도록 던진다.
-    if (!isSystemLoaded || !isDialogueLoaded || !isTermsLoaded || !isEffectLoaded)
-        throw new Exception($"[{TAG}] Failed to load remote localize tables");
-}
-```
-[`Localize.cs` L46-71 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Core/Utilities/Localize/Localize.cs#L46-L71)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Core/Utilities/Localize/Localize.cs#L46-L71
 
 **2. 언어를 바꿔도 다시 로드하지 않음**
 
 모든 언어 열을 원본 행으로 보관하고, 선택 언어의 값만 딕셔너리로 다시 만듦.
 없는 키는 키 문자열 그대로 반환해, 누락된 번역이 화면에서 바로 보임.
-```csharp
-public static void RebuildDataTable()
-{
-    var lang = selectLanguageCode;
-    Debug.Log($"[{TAG}] RebuildDataTable({lang})");
-    datas.Clear();
-    foreach (var row in rawRows)
-    {
-        if (!row.TryGetValue("Key", out var key) || string.IsNullOrEmpty(key)) continue;
-        if (row.TryGetValue(lang, out var val) && !string.IsNullOrEmpty(val))
-            datas[key] = val;
-    }
-}
-public static string Get(string key)
-{
-    if (string.IsNullOrEmpty(key))
-        return "";
-    return datas.TryGetValue(key, out var val) ? val : key;
-}
-```
-[`Localize.cs` L98-120 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Core/Utilities/Localize/Localize.cs#L98-L120)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/Core/Utilities/Localize/Localize.cs#L98-L120
 
 **3. 문장 안 고유명사를 토큰으로**
 
 번역 문장에 캐릭터·적·던전 이름을 직접 쓰면 이름이 바뀔 때 모든 문장을 고쳐야 함.
 `{enemy:ID}`처럼 토큰으로 두고 표시 시점에 해당 언어의 이름으로 바꿈.
-```csharp
-private static readonly Regex regexToken = new Regex(@"\{(char|dungeon|enemy|npc|item):([\w\-]+)\}");
-
-public static string Resolve(string raw)
-{
-    if (string.IsNullOrEmpty(raw))
-        return raw;
-
-    return regexToken.Replace(raw, ResolveToken);
-}
-```
-[`TextTokenResolver.cs` L6-14 ↗](https://github.com/hyeon0316/Project-Code-Repository/blob/main/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/Utilities/TextTokenResolver.cs#L6-L14)
+https://github.com/hyeon0316/Project-Code-Repository/blob/3c9beb5c1dd1384e5df2bfa0f73bfb5b14a17b31/%EC%83%81%EC%9A%A9%20%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8-DungeonRecord/Scripts/FrameWork/Utilities/TextTokenResolver.cs#L6-L14
 
 퀘스트 목표 문구도 대상 적을 `{enemy:ID}` 토큰으로 넣어 만듦 (`KillEnemyStep.GetObjective`).
 
